@@ -18,6 +18,7 @@ anyhow = { workspace = true }
 axum = { workspace = true }
 chrono = { workspace = true }
 clap = { workspace = true }
+jsonwebtoken = { workspace = true }
 penguin-licensing = { workspace = true, features = ["axum"] }
 reqwest = { workspace = true }
 serde = { workspace = true }
@@ -26,6 +27,7 @@ sqlx = { workspace = true }
 ssh-key = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
+tower_governor = { workspace = true }
 tracing = { workspace = true }
 utoipa = { workspace = true, features = ["yaml"] }
 uuid = { workspace = true }

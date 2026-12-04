@@ -34,7 +34,6 @@ repos:
       - id: check-toml
       - id: check-executables-have-shebangs
       - id: detect-private-key
-
   # ── Secrets (mandatory, every repo) ────────────────────────────────────────
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.21.2
@@ -61,7 +60,6 @@ repos:
     rev: v2.13.1-beta
     hooks:
       - id: hadolint-docker
-
   # ── GitHub Actions ─────────────────────────────────────────────────────────
   - repo: https://github.com/rhysd/actionlint
     rev: v1.7.4
@@ -81,6 +79,19 @@ repos:
 
   - repo: local
     hooks:
+      - id: cargo-fmt
+        name: cargo fmt --check
+        entry: cargo fmt --all --check
+        language: system
+        types: [rust]
+        pass_filenames: false
+      - id: cargo-clippy
+        name: cargo clippy -D warnings
+        entry: cargo clippy --all-targets --locked -- -D warnings
+        language: system
+        types: [rust]
+        pass_filenames: false
+        stages: [pre-push]
       - id: dockerfile-rootless
         name: Dockerfile runs as non-root
         entry: scripts/hooks/check-dockerfile-rootless.sh

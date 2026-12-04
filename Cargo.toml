@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "services/manager", "services/s3scan", "services/sshca", "services/logs", "services/pki", "services/worker-codescan", "services/scanner", "services/vault", "services/worker-vault-sync", "services/endpoint-agent", "services/monitor", "services/codescan-backend"]
+members = ["crates/*", "services/manager", "services/s3scan", "services/sshca", "services/logs", "services/pki", "services/worker-codescan", "services/scanner", "services/vault", "services/worker-vault-sync", "services/endpoint-agent", "services/monitor", "services/codescan-backend", "services/depgate", "services/svc-ingest"]
 
 [workspace.package]
 version = "2.0.0"
@@ -24,6 +24,9 @@ skauswatch-proto = { path = "crates/skauswatch-proto" }
 skauswatch-ai = { path = "crates/skauswatch-ai" }
 skauswatch-s3 = { path = "crates/skauswatch-s3" }
 skauswatch-spire-entry = { path = "crates/skauswatch-spire-entry" }
+# Shared ClamAV+YARA-X scan engine (s3scan/scanner adopt it; DepGate/Sentinel
+# foundation) — see docs/v2-port/v2.1-depgate.md §3.
+skauswatch-scan-core = { path = "crates/skauswatch-scan-core" }
 # Test-only harness (isolated-schema DB pools, JWT minting, LicenseClient
 # builders) — see docs/v2-port/testing-pattern.md. Added as a dev-dependency
 # by service crates, never a runtime dependency.
@@ -31,6 +34,10 @@ skauswatch-testkit = { path = "crates/skauswatch-testkit" }
 # SPIFFE Workload API integration (SVID-based mTLS, AWS federation) shared
 # by every service — see crates/skauswatch-identity.
 skauswatch-identity = { path = "crates/skauswatch-identity" }
+# OCSF event normalization, extracted from services/logs (Task 0.1) so
+# svc-ingest's syslog/OTLP/generic sources share one normalizer — see
+# crates/skauswatch-ocsf.
+skauswatch-ocsf = { path = "crates/skauswatch-ocsf" }
 
 # Async runtime
 tokio = { version = "=1.52.3", features = ["full"] }
@@ -44,6 +51,11 @@ tower = "=0.5.3"
 tower-http = { version = "=0.7.0", features = ["trace", "compression-gzip"] }
 http = "=1.4.2"
 utoipa = { version = "=5.5.0", features = ["axum_extras", "chrono", "uuid"] }
+# Rate-limiting middleware for Axum services (governor-backed token bucket).
+# default-features off: upstream's default set also enables a `tonic`
+# integration feature we don't use (every consumer here is Axum REST, not a
+# tonic interceptor) — `axum` is the only integration feature services need.
+tower_governor = { version = "=0.8.0", default-features = false, features = ["axum"] }
 
 # gRPC
 tonic = "=0.14.6"
@@ -70,7 +82,11 @@ sqlx = { version = "=0.9.0", default-features = false, features = ["runtime-toki
 # every stream consumer (s3scan/scanner/worker-codescan/worker-vault-sync)
 # was surfacing a spurious transport error + extra retry sleep on every idle
 # cycle — see crates/skauswatch-streams/src/consumer.rs::read_new.
-fred = { version = "=10.1.0", features = ["default-nil-types"] }
+# "i-scripts" adds EVAL support — used by worker-codescan's Sentinel lease
+# (crate::lease::LeaseClient::release) for a compare-and-delete Lua script;
+# purely additive (Cargo features never subtract capability from other
+# workspace members already depending on this shared entry).
+fred = { version = "=10.1.0", features = ["default-nil-types", "i-scripts"] }
 
 # Object storage
 # RUSTSEC-2026-0098/0099/0104 (rustls-webpki 0.101.7 name-constraint bypass +
@@ -164,12 +180,46 @@ tempfile = "=3.27.0"
 infer = "=0.22.0"
 sha1 = "=0.10.7"
 
+# CodeScan Sentinel P2 tool registry (worker-codescan): fetches a branch's
+# tree as a zip archive (GitHub zipball / GitLab archive.zip) rather than a
+# tar.gz — `zip` is already resolved in this lockfile transitively via
+# yara-x (skauswatch-scan-core's malware-scan engine); pinning it here at the
+# exact same version does not move anything already locked. `flate2` is the
+# same story (already resolved as `zip`'s own compression backend) and is
+# reused directly by codescan-backend to gzip/gunzip stored SBOM documents.
+# default-features off: `zip`'s default feature set pulls bzip2 (libbz2-rs-sys,
+# license `bzip2-1.0.6`) and ppmd-rust (`CC0-1.0 OR MIT-0`) — codecs we never
+# use and licenses outside deny.toml's allow list. GitHub zipballs and GitLab
+# `archive.zip` are deflate, so that is the only codec enabled here. Shrinking
+# the dependency surface beats widening license policy for codecs we do not
+# decompress.
+zip = { version = "=8.6.0", default-features = false, features = ["deflate"] }
+flate2 = "=1.1.9"
+
 # AuthN/Z
 bcrypt = "=0.19.2"
 email_address = "=0.2.9"
 hmac = "=0.12.1"
-jsonwebtoken = { version = "=10.4.0", default-features = false, features = ["rust_crypto"] }
+# `use_pem` on top of `rust_crypto` (audit finding H1b, ES256 migration):
+# EncodingKey::from_ec_pem/DecodingKey::from_ec_pem require the `pem`+
+# `simple_asn1` parsers `use_pem` pulls in — `rust_crypto` alone (the
+# in-memory ecdsa/p256/rsa backends) does not gate them in.
+jsonwebtoken = { version = "=10.4.0", default-features = false, features = ["rust_crypto", "use_pem"] }
 openidconnect = "=4.0.1"
+# Ephemeral dev-only EC keypair generation (skauswatch-auth's
+# JWT_SIGNING_KEY/JWT_VERIFY_KEY unset-in-non-production fallback) — same
+# P-256 backend jsonwebtoken's `rust_crypto` feature already resolves,
+# pinned directly (with explicit features, not relying on jsonwebtoken's own
+# feature selection) so keygen + PKCS#8/SPKI PEM encoding are available.
+p256 = { version = "=0.13.2", default-features = false, features = ["arithmetic", "ecdsa", "pem", "std"] }
+pkcs8 = { version = "=0.10.2", default-features = false, features = ["alloc", "std", "pem"] }
+rand_core = { version = "=0.6.4", default-features = false, features = ["std"] }
+# HttpOnly session cookies (H2 audit fix: webui JWT moves out of
+# localStorage) + the `sw_csrf` double-submit cookie — already resolved in
+# the tree as `axum-test`'s dev-dependency; pinned here at the same version
+# (0.18.1) so `services/manager` can depend on it directly for production
+# Set-Cookie construction, not just test-time parsing.
+cookie = { version = "=0.18.1", default-features = false }
 
 # HTTP client
 reqwest = { version = "=0.13.4", default-features = false, features = ["rustls", "json", "gzip"] }
@@ -211,12 +261,14 @@ axum-test = "=21.0.0"
 # SPIFFE Workload API (skauswatch-identity): SVID-based mTLS + JWT-SVID
 # federation. rustls/tokio-rustls are pinned to the exact versions already
 # resolved transitively elsewhere in the tree (reqwest's "rustls" feature,
-# sqlx's "tls-rustls" feature) — see `cargo tree -i rustls@0.23.42` — so
+# sqlx's "tls-rustls" feature) — see `cargo tree -i rustls@0.23.45` — so
 # adding them as direct dependencies here does not move anything already
 # locked. tokio-rustls is dev-only (mTLS handshake tests); rustls itself is
 # a runtime dependency (building `rustls::ServerConfig`/`ClientConfig`).
+# rustls pinned to 0.23.45 to resolve RUSTSEC-2026-0285 (gh-146): TLS 1.3
+# handshake messages accepted across encryption-level boundaries in <0.23.45.
 spiffe = { version = "=0.16.0", default-features = false, features = ["workload-api"] }
-rustls = "=0.23.42"
+rustls = "=0.23.45"
 tokio-rustls = "=0.26.4"
 
 # Vault cloud-sync (Phase 12): Azure Key Vault / GCP Secret Manager /

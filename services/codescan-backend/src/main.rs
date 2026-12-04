@@ -94,9 +94,18 @@ async fn serve() -> anyhow::Result<()> {
         let _ = shutdown_tx.send(true);
     });
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(wait_for_shutdown(shutdown_rx))
-        .await?;
+    // `into_make_service_with_connect_info` (rather than plain `app`) is
+    // required by `routes::router`'s `GovernorLayer` (rate limiting, see
+    // that module's docs): its `PeerIpKeyExtractor` reads the peer address
+    // from the `ConnectInfo<SocketAddr>` extension this populates — without
+    // it every request would fail closed with 500
+    // (`GovernorError::UnableToExtractKey`).
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(wait_for_shutdown(shutdown_rx))
+    .await?;
     tracing::info!("codescan-backend stopped cleanly");
     Ok(())
 }
@@ -133,7 +142,18 @@ async fn shutdown_signal() {
 
 async fn healthcheck() -> anyhow::Result<()> {
     let url = format!("http://127.0.0.1:{}/healthz", http_port());
-    let resp = reqwest::Client::new()
+    // Audit finding (issue #149, HIGH): bound connect time
+    // (`CODESCAN_BACKEND_HTTP_CONNECT_TIMEOUT_SECS`, default 10s) — the
+    // explicit 3s `.timeout()` below still overrides the client-level
+    // whole-request default per call, unchanged from before.
+    let http_cfg = state::HttpClientConfig::from_env();
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(http_cfg.timeout_secs))
+        .connect_timeout(std::time::Duration::from_secs(
+            http_cfg.connect_timeout_secs,
+        ))
+        .build()?;
+    let resp = client
         .get(&url)
         .timeout(std::time::Duration::from_secs(3))
         .send()

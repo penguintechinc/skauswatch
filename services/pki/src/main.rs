@@ -5,7 +5,7 @@
 use std::net::SocketAddr;
 
 use clap::{Parser, Subcommand};
-use skauswatch_pki::{grpc, health, maintenance, routes, state};
+use skauswatch_pki::{config, grpc, health, maintenance, routes, state};
 
 /// SkausWatch PKI server.
 #[derive(Parser)]
@@ -87,10 +87,16 @@ async fn serve() -> anyhow::Result<()> {
     });
 
     let http = async {
-        axum::serve(listener, app)
-            .with_graceful_shutdown(wait_for_shutdown(shutdown_rx.clone()))
-            .await
-            .map_err(anyhow::Error::from)
+        // `with_connect_info` — required for `routes::router`'s
+        // `tower_governor::GovernorLayer` (default `PeerIpKeyExtractor`) to
+        // see the real TCP peer address; see that module's docs.
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(wait_for_shutdown(shutdown_rx.clone()))
+        .await
+        .map_err(anyhow::Error::from)
     };
 
     // mTLS-required maintenance listener (docs/v2-port/service-auth-model.md
@@ -151,7 +157,18 @@ async fn shutdown_signal() {
 
 async fn healthcheck() -> anyhow::Result<()> {
     let url = format!("http://127.0.0.1:{}/healthz", http_port());
-    let resp = reqwest::Client::new()
+    // Audit finding (issue #149, HIGH): bound connect time
+    // (`PKI_HTTP_CONNECT_TIMEOUT_SECS`, default 10s) — the explicit 3s
+    // `.timeout()` below still overrides the client-level whole-request
+    // default per call, unchanged from before.
+    let http_cfg = config::HttpClientConfig::from_env();
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(http_cfg.timeout_secs))
+        .connect_timeout(std::time::Duration::from_secs(
+            http_cfg.connect_timeout_secs,
+        ))
+        .build()?;
+    let resp = client
         .get(&url)
         .timeout(std::time::Duration::from_secs(3))
         .send()

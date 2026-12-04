@@ -9,6 +9,7 @@ mod error;
 mod flags;
 mod grpc;
 mod health;
+mod rate_limit;
 mod routes;
 mod state;
 
@@ -82,9 +83,28 @@ async fn serve() -> anyhow::Result<()> {
     let _license_bg = state.license.spawn_refresh();
 
     // v1-shape /healthz (DB + Redis probes) replaces the generic telemetry
-    // health router; /readyz keeps the readiness gate. The fallback serves
-    // the v1 Quart framework-404 envelope for unknown routes.
-    let app = routes::router(state.clone())
+    // health router; /readyz keeps the readiness gate; /version stays
+    // alongside them. The fallback serves the v1 Quart framework-404
+    // envelope for unknown routes.
+    // Global rate limit (security hardening Fix 2) is applied here, at the
+    // outermost layer of the fully assembled app, never inside
+    // `routes::router()` — see `rate_limit` module docs for why: the many
+    // per-module/full-router unit tests build their own `axum_test`
+    // servers directly from a `Router` and never go through `serve()`, so
+    // this placement keeps every one of them unaffected. The stricter
+    // `/auth/*` limiter is scoped inside `routes::router()` itself, since
+    // it wraps a small dedicated sub-router (`auth::public_router()`)
+    // rather than the whole app.
+    //
+    // `health::router` (`/healthz`, `/readyz`, `/version`) is merged in
+    // AFTER `rate_limit::apply_global`, never as part of the `Router` value
+    // passed into it — first-run microk8s deploy bug (same anti-pattern
+    // already fixed on `services/logs`/`services/monitor`): health used to
+    // be merged inside the argument to `apply_global`, so k8s probe
+    // traffic (no JWT, high frequency) shared the same governed bucket as
+    // ordinary API traffic and could be 429'd once the global burst was
+    // exhausted.
+    let app = rate_limit::apply_global(routes::router(state.clone()))
         .merge(health::router(state.clone(), readiness.clone()))
         .fallback(error::fallback_not_found);
 
@@ -102,10 +122,17 @@ async fn serve() -> anyhow::Result<()> {
     });
 
     let http = async {
-        axum::serve(listener, app)
-            .with_graceful_shutdown(wait_for_shutdown(shutdown_rx.clone()))
-            .await
-            .map_err(anyhow::Error::from)
+        // `with_connect_info` gives the rate limiters' `SmartIpKeyExtractor`
+        // a real peer `SocketAddr` fallback for requests that (unlike
+        // traffic through the K8s ingress) carry no X-Forwarded-For/
+        // X-Real-Ip/Forwarded header — e.g. same-namespace or direct calls.
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(wait_for_shutdown(shutdown_rx.clone()))
+        .await
+        .map_err(anyhow::Error::from)
     };
 
     if grpc::enabled() {
@@ -152,7 +179,10 @@ async fn shutdown_signal() {
 
 async fn healthcheck() -> anyhow::Result<()> {
     let url = format!("http://127.0.0.1:{}/healthz", http_port());
-    let resp = reqwest::Client::new()
+    // `state::http_client()` bounds connect time (`MANAGER_HTTP_CONNECT_TIMEOUT_SECS`,
+    // default 10s); the explicit 3s `.timeout()` below still overrides the
+    // client-level whole-request default per call, unchanged from before.
+    let resp = state::http_client()?
         .get(&url)
         .timeout(std::time::Duration::from_secs(3))
         .send()

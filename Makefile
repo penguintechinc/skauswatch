@@ -57,6 +57,15 @@ dev: ## Development - Deploy the workspace to local alpha (MicroK8s/Docker Deskt
 	@echo "$(YELLOW)Docker Compose is deprecated — this deploys via Helm to the local-alpha K8s context.$(RESET)"
 	@$(MAKE) deploy-alpha
 
+# === Setup Commands ===
+setup: install-hooks ## Setup - Full local dev environment setup (git hooks)
+
+install-hooks: ## Setup - Install pre-commit + pre-push git hooks
+	@./scripts/install-pre-commit.sh
+
+verify-hooks: ## Setup - Verify git hooks are installed and non-stubbed
+	@./scripts/install-pre-commit.sh --verify
+
 # === Testing Commands ===
 # DB-backed handler/repo tests (skauswatch-testkit) need a real reachable
 # Postgres — see `db-test-up` below and docs/v2-port/testing-pattern.md.
@@ -119,7 +128,7 @@ db-test-down: ## Testing - Stop the local test Postgres + Valkey containers
 test-security: ## Testing - Run security scans (cargo-deny, npm audit, gitleaks)
 	@echo "$(BLUE)Running security scans...$(RESET)"
 	cargo deny check
-	@cd services/webui && npm audit --omit=dev || true
+	@cd services/webui && npm audit --omit=dev --audit-level=high
 	@if command -v gitleaks >/dev/null 2>&1; then echo "-- gitleaks --"; gitleaks detect --source . --no-git; fi
 
 test-functional: ## Testing - Run functional tests

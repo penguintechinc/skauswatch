@@ -1,8 +1,9 @@
 //! SkausWatch logs entry point — the SIEM HTTP ingest endpoint the
 //! manager's siem router proxies to (`LOGS_URL`). `serve` (default)
-//! runs `POST /ingest` + `GET /healthz` on `HTTP_PORT`, applies the OpenSearch
-//! ISM policy at startup, and exposes Prometheus metrics on :9090.
-//! `healthcheck` is the container-native probe (no curl in images).
+//! runs `POST /ingest` + `GET /healthz` (liveness) + `GET /readyz`
+//! (readiness) on `HTTP_PORT`, applies the OpenSearch ISM policy at
+//! startup, and exposes Prometheus metrics on :9090. `healthcheck` is the
+//! container-native probe (no curl in images).
 //!
 //! Scope note: this port covers the HTTP→OpenSearch path that the manager
 //! contract depends on. The v1 secondary paths — the S3/Parquet mirror sink,
@@ -11,10 +12,9 @@
 
 mod config;
 mod ingest;
-mod jsonord;
-mod ocsf;
 mod openapi;
 mod opensearch;
+mod rate_limit;
 
 use std::net::SocketAddr;
 
@@ -71,14 +71,26 @@ async fn serve() -> anyhow::Result<()> {
         .map_err(|e| anyhow::anyhow!("metrics exporter: {e}"))?;
 
     let cfg = Config::from_env().map_err(|e| anyhow::anyhow!("config: {e}"))?;
+    // Bounded per `config::HttpClientConfig` (audit finding, issue #149,
+    // HIGH): a hung/slow OpenSearch endpoint must never wedge the ingest
+    // path indefinitely — this client was previously built with no timeout
+    // at all.
+    let http_cfg = config::HttpClientConfig::from_env();
     let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(http_cfg.timeout_secs))
+        .connect_timeout(std::time::Duration::from_secs(
+            http_cfg.connect_timeout_secs,
+        ))
         .build()
         .map_err(|e| anyhow::anyhow!("http client: {e}"))?;
 
-    // Fail-fast (before serving a single request) if `JWT_SECRET_KEY` is
-    // missing in production — see `skauswatch_auth::load_jwt_secret`.
-    // `/ingest` requires a valid bearer token verified against this secret.
-    let jwt_secret = skauswatch_auth::load_jwt_secret().map_err(|e| anyhow::anyhow!("{e}"))?;
+    // Fail-fast (before serving a single request) if `JWT_VERIFY_KEY` is
+    // missing in production — see `skauswatch_auth::load_jwt_verify_key`.
+    // `/ingest` requires a valid bearer token verified against this key
+    // (ES256 per audit finding H1b — was a shared symmetric
+    // `JWT_SECRET_KEY`).
+    let jwt_verify_key =
+        skauswatch_auth::load_jwt_verify_key().map_err(|e| anyhow::anyhow!("{e}"))?;
 
     let license_cfg = penguin_licensing::LicenseConfig::from_env("skauswatch")
         .map_err(|e| anyhow::anyhow!("license config: {e}"))?
@@ -98,18 +110,32 @@ async fn serve() -> anyhow::Result<()> {
         http: http.clone(),
         opensearch_url: cfg.opensearch_url.clone().into(),
         clock: Clock::System,
-        jwt_secret: jwt_secret.into(),
+        jwt_verify_key,
         license,
     };
-    let app = ingest::router(state);
+    // `rate_limit::apply` wraps only `ingest::business_router` (`POST
+    // /ingest`) — never `ingest::health_router` (`/healthz` + `/readyz`).
+    // First-run microk8s deploy bug: health used to be merged into the
+    // same router `rate_limit::apply` wrapped, so k8s probes (no JWT, no
+    // source-IP diversity, high frequency) got 401'd by the tenant
+    // middleware and/or 429'd by the governor. Both endpoints are merged
+    // in after governing, fully outside auth and rate limiting.
+    let app = rate_limit::apply(ingest::business_router(state.clone()))
+        .merge(ingest::health_router().with_state(state));
 
     let addr: SocketAddr = ([0, 0, 0, 0], cfg.http_port).into();
     let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!(%addr, opensearch = %cfg.opensearch_url, "logs ingest listening");
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    // `into_make_service_with_connect_info` — `tower_governor`'s
+    // `SmartIpKeyExtractor` (`crate::rate_limit`) falls back to the TCP
+    // peer address when no forwarded-for header is present.
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
     tracing::info!("logs stopped cleanly");
     Ok(())
 }
@@ -147,7 +173,18 @@ async fn healthcheck() -> anyhow::Result<()> {
         .and_then(|p| p.trim().parse().ok())
         .unwrap_or(5010u16);
     let url = format!("http://127.0.0.1:{port}/healthz");
-    let resp = reqwest::Client::new()
+    // `config::HttpClientConfig` bounds connect time
+    // (`LOGS_HTTP_CONNECT_TIMEOUT_SECS`, default 10s) — the explicit 3s
+    // `.timeout()` below still overrides the client-level whole-request
+    // default per call, unchanged from before.
+    let http_cfg = config::HttpClientConfig::from_env();
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(http_cfg.timeout_secs))
+        .connect_timeout(std::time::Duration::from_secs(
+            http_cfg.connect_timeout_secs,
+        ))
+        .build()?;
+    let resp = client
         .get(&url)
         .timeout(std::time::Duration::from_secs(3))
         .send()

@@ -18,16 +18,20 @@ anyhow = { workspace = true }
 axum = { workspace = true }
 chrono = { workspace = true }
 clap = { workspace = true }
+jsonwebtoken = { workspace = true }
 penguin-licensing = { workspace = true, features = ["axum"] }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 skauswatch-auth = { workspace = true }
+skauswatch-ocsf = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 skauswatch-streams = { workspace = true }
 skauswatch-telemetry = { workspace = true }
+# Per-IP rate limiting on the production router (`src/rate_limit.rs`).
+tower_governor = { workspace = true }
 utoipa = { workspace = true, features = ["yaml"] }
 
 [dev-dependencies]

@@ -6,10 +6,12 @@
 //! Security note: this service holds an SSH CA signing key. The private key is
 //! never logged — only its algorithm and public SHA256 fingerprint are.
 
+mod authz;
 mod ca;
 mod config;
 mod error;
 mod model;
+mod ratelimit;
 mod routes;
 mod store;
 mod tenant;
@@ -71,10 +73,12 @@ async fn serve() -> anyhow::Result<()> {
     skauswatch_telemetry::install_metrics_exporter()
         .map_err(|e| anyhow::anyhow!("metrics exporter: {e}"))?;
 
-    // Fails fast (before any CA key material is touched) if JWT_SECRET_KEY
-    // is missing in production — see skauswatch_auth::load_jwt_secret and
-    // finding #2 (this service previously had no authentication at all).
-    let jwt_secret: Arc<str> = skauswatch_auth::load_jwt_secret()?.into();
+    // Fails fast (before any CA key material is touched) if JWT_VERIFY_KEY
+    // is missing in production — see skauswatch_auth::load_jwt_verify_key
+    // and finding #2 (this service previously had no authentication at
+    // all). ES256 per audit finding H1b: this service never mints tokens,
+    // so it loads only the public verify key, never JWT_SIGNING_KEY.
+    let jwt_verify_key = skauswatch_auth::load_jwt_verify_key()?;
 
     // License entitlement + PostHog flag client (fail-safe) — gates the
     // live /api/v1/ssh/openapi.json route only; certificate issuance
@@ -112,7 +116,7 @@ async fn serve() -> anyhow::Result<()> {
     let state = AppState {
         ca,
         store,
-        jwt_secret,
+        jwt_verify_key,
         license,
     };
 
@@ -132,9 +136,15 @@ async fn serve() -> anyhow::Result<()> {
         let _ = shutdown_tx.send(true);
     });
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(wait_for_shutdown(shutdown_rx))
-        .await?;
+    // `with_connect_info` — required for `routes::router`'s
+    // `tower_governor::GovernorLayer` (default `PeerIpKeyExtractor`) to see
+    // the real TCP peer address; see that module's docs.
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(wait_for_shutdown(shutdown_rx))
+    .await?;
     tracing::info!("SSH CA service stopped cleanly");
     Ok(())
 }
@@ -176,7 +186,18 @@ async fn healthcheck() -> anyhow::Result<()> {
         .and_then(|p| p.parse().ok())
         .unwrap_or(config::DEFAULT_HTTP_PORT);
     let url = format!("http://127.0.0.1:{port}/healthz");
-    let resp = reqwest::Client::new()
+    // Audit finding (issue #149, HIGH): bound connect time
+    // (`SSHCA_HTTP_CONNECT_TIMEOUT_SECS`, default 10s) — the explicit 3s
+    // `.timeout()` below still overrides the client-level whole-request
+    // default per call, unchanged from before.
+    let http_cfg = config::HttpClientConfig::from_env();
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(http_cfg.timeout_secs))
+        .connect_timeout(std::time::Duration::from_secs(
+            http_cfg.connect_timeout_secs,
+        ))
+        .build()?;
+    let resp = client
         .get(&url)
         .timeout(std::time::Duration::from_secs(3))
         .send()

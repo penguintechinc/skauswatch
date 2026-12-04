@@ -18,7 +18,10 @@ use axum::routing::get;
 use axum::{Json, Router};
 use utoipa::OpenApi;
 
-use super::{credentials, license_policies, plans, repos, reviews, status};
+use super::{
+    credentials, findings, fix_batches, license_policies, plans, policy_rules, repos, reviews,
+    status,
+};
 use crate::auth::CurrentUser;
 use crate::error::{ApiError, ErrorResponse, ValidationErrorResponse};
 use crate::state::AppState;
@@ -67,6 +70,16 @@ pub(crate) const OPENAPI_FLAG: &str = "skauswatch.openapi-docs";
         license_policies::get_policy,
         license_policies::update_policy,
         license_policies::delete_policy,
+        findings::list_findings,
+        findings::findings_summary,
+        findings::get_sbom,
+        policy_rules::list_rules,
+        policy_rules::create_rule,
+        policy_rules::get_rule,
+        policy_rules::update_rule,
+        policy_rules::delete_rule,
+        fix_batches::list_batches,
+        fix_batches::get_batch,
     ),
     components(schemas(
         ErrorResponse,
@@ -106,11 +119,29 @@ pub(crate) const OPENAPI_FLAG: &str = "skauswatch.openapi-docs";
         license_policies::UpdatePolicyRequest,
         license_policies::PolicyUpdateResponse,
         license_policies::PolicyDeleteResponse,
+        findings::Finding,
+        findings::FindingListResponse,
+        findings::SeverityCount,
+        findings::FindingsSummaryResponse,
+        findings::SbomResponse,
+        policy_rules::PolicyRule,
+        policy_rules::PolicyRuleListResponse,
+        policy_rules::CreatePolicyRuleRequest,
+        policy_rules::PolicyRuleCreateResponse,
+        policy_rules::UpdatePolicyRuleRequest,
+        policy_rules::PolicyRuleUpdateResponse,
+        policy_rules::PolicyRuleDeleteResponse,
+        fix_batches::FixBatch,
+        fix_batches::FixBatchListResponse,
+        fix_batches::FixBatchFinding,
+        fix_batches::FixBatchDetailResponse,
     )),
     tags(
         (name = "codescan", description = "Repo configs, AI code reviews, and issue plans"),
         (name = "credentials", description = "Git credential storage for private repo access"),
         (name = "license-policies", description = "OSS license-compliance policy configuration"),
+        (name = "codescan-sentinel", description = "Scheduled SCA/CVE dependency scanning and reports (report-only, no AI)"),
+        (name = "codescan-sentinel-policy", description = "P3 AI reachability triage + policy engine rule CRUD (Enterprise-gated)"),
     ),
     modifiers(&SecurityAddon),
 )]

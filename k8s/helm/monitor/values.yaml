@@ -11,6 +11,11 @@ imagePullSecrets: []
 nameOverride: ""
 fullnameOverride: ""
 
+# Name of a pre-provisioned Secret (or ExternalSecret target) to use
+# instead of the chart-managed one below. When set, templates/secret.yaml
+# is not rendered and Deployment/DaemonSet env vars read from this Secret.
+existingSecret: ""
+
 serviceAccount:
   create: true
   annotations: {}
@@ -86,9 +91,10 @@ tolerations: []
 
 affinity: {}
 
-# services/monitor/src/config.rs only wires MONITOR_API_*/MONITOR_SECRET_KEY/
-# MONITOR_AUTH_ENABLED/MONITOR_ES_* — no DB_*/REDIS_* vars are read at
-# runtime (event store is OpenSearch, reached via the ES-compatible API).
+# services/monitor/src/config.rs wires MONITOR_API_*/MONITOR_AUTH_ENABLED/
+# MONITOR_ES_* (JWT_VERIFY_KEY is loaded separately via skauswatch_auth,
+# see the env entry below) — no DB_*/REDIS_* vars are read at runtime
+# (event store is OpenSearch, reached via the ES-compatible API).
 env:
   - name: MONITOR_API_HOST
     value: "0.0.0.0"
@@ -114,27 +120,32 @@ env:
       configMapKeyRef:
         name: skauswatch-monitor-config
         key: es-index-pattern
-  - name: MONITOR_SECRET_KEY
+  # NOTE: services/monitor/src/config.rs no longer reads MONITOR_SECRET_KEY
+  # -- it loads the house JWT_VERIFY_KEY via skauswatch_auth (finding #3
+  # hardening), same as manager/vault/pki/sshca/logs/codescan-backend/
+  # depgate. This chart previously wired the now-dead MONITOR_SECRET_KEY
+  # var; corrected here alongside the ES256 migration.
+  - name: JWT_VERIFY_KEY
     valueFrom:
       secretKeyRef:
-        name: skauswatch-monitor-secret
-        key: secret-key
+        name: '{{ include "skauswatch-monitor.secretName" . }}'
+        key: jwt-verify-key
   - name: MONITOR_ES_USERNAME
     valueFrom:
       secretKeyRef:
-        name: skauswatch-monitor-secret
+        name: '{{ include "skauswatch-monitor.secretName" . }}'
         key: es-username
         optional: true
   - name: MONITOR_ES_PASSWORD
     valueFrom:
       secretKeyRef:
-        name: skauswatch-monitor-secret
+        name: '{{ include "skauswatch-monitor.secretName" . }}'
         key: es-password
         optional: true
   - name: LICENSE_KEY
     valueFrom:
       secretKeyRef:
-        name: skauswatch-monitor-secret
+        name: '{{ include "skauswatch-monitor.secretName" . }}'
         key: license-key
   - name: LICENSE_SERVER_URL
     valueFrom:
@@ -179,8 +190,49 @@ configMapData:
   license-server-url: "https://license.penguintech.io"
   release-mode: "true"
 
+# MUST be set via --set/values or existingSecret; services fail closed
+# on a blank/known-default secret (never ship a real credential here).
 secretData:
-  secret-key: "changeme-in-production"
+  # PEM EC P-256 public key (SPKI) verifying ES256 tokens minted by
+  # manager (the sole issuer) -- see k8s/helm/manager/values.yaml
+  # secretData for keypair generation commands.
+  jwt-verify-key: ""
   es-username: ""
   es-password: ""
   license-key: "PENG-XXXX-XXXX-XXXX-XXXX-ABCD"
+
+# PodDisruptionBudget -- release-audit finding (gh-148, 0 PodDisruptionBudgets
+# existed). maxUnavailable (not minAvailable) so a 1-replica alpha/beta
+# deployment can still drain during a voluntary eviction instead of
+# permanently blocking it.
+pdb:
+  enabled: true
+  maxUnavailable: 1
+
+# Label most Prometheus Operator installs (kube-prometheus-stack's default
+# ruleSelector/serviceMonitorSelector) require to discover a
+# PrometheusRule/ServiceMonitor -- conventionally the Prometheus Operator's
+# own Helm release name. Set to "" to skip the label if your Prometheus
+# Operator doesn't use ruleSelector/serviceMonitorSelector label matching.
+monitoring:
+  releaseLabel: "prometheus"
+
+# services/monitor/src/ingest.rs emits genuine failure-mode counters
+# (monitor_events_index_errors_total, monitor_events_dropped_total{reason=
+# "backpressure"}) -- unlike most other charts in this pass, so this one
+# gets real error-rate alerts in addition to target-down. See
+# templates/prometheusrule.yaml.
+prometheusRule:
+  enabled: true
+  additionalLabels: {}
+  targetDownFor: "5m"
+  indexErrorsFor: "1m"
+  droppedBackpressureFor: "5m"
+
+# Scrapes the Service (templates/service.yaml) on its "metrics" port
+# (:9090) -- not the "http" port. See templates/servicemonitor.yaml.
+serviceMonitor:
+  enabled: true
+  additionalLabels: {}
+  interval: "30s"
+  scrapeTimeout: "10s"

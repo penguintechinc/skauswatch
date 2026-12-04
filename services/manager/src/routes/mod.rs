@@ -51,6 +51,7 @@ mod users;
 use axum::Router;
 use penguin_licensing::axum::{FlagGate, flag_gate};
 
+use crate::rate_limit;
 use crate::state::AppState;
 
 /// Wraps `router` in the crate-provided PostHog flag gate
@@ -72,18 +73,25 @@ fn gated(router: Router<AppState>, state: &AppState, flag: &'static str) -> Rout
 
 /// Builds the full /api/v1 application router.
 pub fn router(state: AppState) -> Router {
-    let public = auth::public_router()
+    // `auth::public_router()` (`/auth/login`, `/auth/register`,
+    // `/auth/refresh`) gets a much stricter rate limit than the rest of the
+    // app — see `crate::rate_limit` module docs — applied here, before the
+    // merge, since this sub-router carries only those three credential-
+    // facing routes and nothing else.
+    let public = rate_limit::apply_auth(auth::public_router())
         .merge(openapi::public_router())
         .merge(siem::public_router());
 
-    // Gated on the same flag as the operator half — see `flags::CORE_FLAGS`
+    // Gated on the same flag as the operator half — see `flags::MODULE_FLAGS`
     // `skauswatch.endpoint` and the module docs above (HMAC agent tier).
     let agent = gated(endpoint::agent_router(), &state, "skauswatch.endpoint");
 
     let protected = auth::protected_router()
         .merge(license::router())
         .merge(admin::router())
-        .merge(gated(users::router(), &state, "skauswatch.users"))
+        // user/IAM is Core (always-on foundation) — never behind a module
+        // flag, see `crate::flags` module docs.
+        .merge(users::router())
         .merge(tenants::router())
         .merge(gated(alerts::router(), &state, "skauswatch.alerts"))
         .merge(gated(
@@ -107,7 +115,17 @@ pub fn router(state: AppState) -> Router {
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             skauswatch_auth::tenant_middleware::<AppState>,
-        ));
+        ))
+        // H2 audit fix: OUTERMOST layer (last `.layer()` call — see the
+        // ordering note on `tenant_middleware` above), so it runs BEFORE
+        // that shared, Bearer-only crate ever sees the request. Promotes
+        // the `sw_access` cookie into a synthesized `Authorization: Bearer`
+        // header so `tenant_middleware` (shared by five services, none of
+        // which know about this service's cookies) keeps working
+        // unmodified. `crate::auth::CurrentUser` independently re-resolves
+        // bearer-or-cookie and enforces CSRF for mutating cookie-authed
+        // requests — see that module's docs.
+        .layer(axum::middleware::from_fn(crate::auth::cookie_auth_bridge));
 
     Router::new()
         .nest("/api/v1", public.merge(agent).merge(protected))
@@ -139,7 +157,7 @@ mod tests {
         let (server, state) = full_server().await;
         let (id, _) = test_support::authed_user(&state, "no-tenant-mw@example.com", "admin").await;
         let token = skauswatch_testkit::jwt::mint_claims_token(
-            &state.auth.jwt_secret,
+            &state.auth.jwt_signing_key,
             &id.to_string(),
             "", // no tenant claim
             crate::auth::role_scope_bundle("admin"),
@@ -170,9 +188,14 @@ mod tests {
         // A bad-credentials login must reach the handler (401 "Invalid email
         // or password"), not be rejected by tenant_middleware (which would
         // 401 "Missing or invalid authorization header" — a different
-        // message — since there's no bearer token at all here).
+        // message — since there's no bearer token at all here), and not by
+        // the `/auth/*` rate limiter this test's single request sits well
+        // under (see `crate::rate_limit`; the forwarded-for header gives
+        // `SmartIpKeyExtractor` a real key to bucket on, matching how a
+        // request arrives through the K8s ingress in production).
         let res = server
             .post("/api/v1/auth/login")
+            .add_header("x-forwarded-for", "203.0.113.99")
             .json(&serde_json::json!({"email": "ghost@example.com", "password": "whatever1"}))
             .await;
         res.assert_status(StatusCode::UNAUTHORIZED);
@@ -210,7 +233,6 @@ mod tests {
         // (which would mean the route was never mounted at all) or a 200
         // (which would mean the gate never ran).
         for (method_path, flag) in [
-            ("GET /api/v1/users", "skauswatch.users"),
             ("GET /api/v1/alerts", "skauswatch.alerts"),
             ("GET /api/v1/threat-intel/iocs", "skauswatch.threat-intel"),
             ("GET /api/v1/approvals", "skauswatch.approvals"),
@@ -255,6 +277,14 @@ mod tests {
             .authorization_bearer(&token)
             .await;
         license_res.assert_status_ok();
+
+        // users is Core (always-on foundation), never behind a module flag
+        // — must stay reachable even with every module flag off.
+        let users_res = server
+            .get("/api/v1/users")
+            .authorization_bearer(&token)
+            .await;
+        users_res.assert_status_ok();
     }
 
     #[tokio::test]
@@ -265,7 +295,7 @@ mod tests {
         let (server, state) = full_server().await;
         let (_, token) = test_support::authed_user(&state, "unflagged@example.com", "admin").await;
         let res = server
-            .get("/api/v1/users")
+            .get("/api/v1/alerts")
             .authorization_bearer(&token)
             .await;
         res.assert_status_ok();

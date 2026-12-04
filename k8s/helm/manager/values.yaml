@@ -11,6 +11,11 @@ imagePullSecrets: []
 nameOverride: ""
 fullnameOverride: ""
 
+# Name of a pre-provisioned Secret (or ExternalSecret target) to use
+# instead of the chart-managed one below. When set, templates/secret.yaml
+# is not rendered and Deployment/DaemonSet env vars read from this Secret.
+existingSecret: ""
+
 serviceAccount:
   create: true
   annotations: {}
@@ -156,17 +161,31 @@ env:
   - name: DB_USER
     valueFrom:
       secretKeyRef:
-        name: skauswatch-manager-secret
+        name: '{{ include "skauswatch-manager.secretName" . }}'
         key: db-user
   - name: DB_PASS
     valueFrom:
       secretKeyRef:
-        name: skauswatch-manager-secret
+        name: '{{ include "skauswatch-manager.secretName" . }}'
         key: db-pass
+  # ES256 asymmetric keypair -- manager is the sole issuer of skauswatch
+  # access tokens, so it is the only chart that wires jwt-signing-key
+  # (private). Every other JWT-verifying service (monitor, vault, pki,
+  # sshca, logs, codescan-backend, depgate) only wires jwt-verify-key.
+  - name: JWT_SIGNING_KEY
+    valueFrom:
+      secretKeyRef:
+        name: '{{ include "skauswatch-manager.secretName" . }}'
+        key: jwt-signing-key
+  - name: JWT_VERIFY_KEY
+    valueFrom:
+      secretKeyRef:
+        name: '{{ include "skauswatch-manager.secretName" . }}'
+        key: jwt-verify-key
   - name: LICENSE_KEY
     valueFrom:
       secretKeyRef:
-        name: skauswatch-manager-secret
+        name: '{{ include "skauswatch-manager.secretName" . }}'
         key: license-key
   - name: LICENSE_SERVER_URL
     valueFrom:
@@ -178,6 +197,16 @@ env:
       configMapKeyRef:
         name: skauswatch-manager-config
         key: release-mode
+  # SIEM-ingest proxy upstream (routes/siem.rs::proxy_ingest ->
+  # {LOGS_URL}/ingest). Cutover (svc-ingest migration Task 3.3): base
+  # default below preserves the pre-cutover services/logs target;
+  # alpha/beta/gamma/production override configMapData.logs-url to the
+  # svc-ingest receiver Service instead -- see those files' comments.
+  - name: LOGS_URL
+    valueFrom:
+      configMapKeyRef:
+        name: skauswatch-manager-config
+        key: logs-url
 
 livenessProbe:
   httpGet:
@@ -232,8 +261,71 @@ configMapData:
   db-pool-size: "20"
   license-server-url: "https://license.penguintech.io"
   release-mode: "true"
+  # Pre-cutover default (services/logs); every per-env values file below
+  # overrides this to the svc-ingest receiver once svc-ingest is deployed
+  # in that environment (svc-ingest migration Task 3.3).
+  logs-url: "http://logs:5010"
 
+# MUST be set via --set/values or existingSecret; services fail closed
+# on a blank/known-default secret (never ship a real credential here).
+#
+# jwt-signing-key/jwt-verify-key: ES256 (EC P-256) asymmetric keypair.
+# Generate with:
+#   openssl ecparam -genkey -name prime256v1 -noout | \
+#     openssl pkcs8 -topk8 -nocrypt -out jwt-signing-key.pem
+#   openssl ec -in jwt-signing-key.pem -pubout -out jwt-verify-key.pem
 secretData:
-  db-user: "changeme-in-production"
-  db-pass: "changeme-in-production"
+  db-user: ""
+  db-pass: ""
   license-key: "PENG-XXXX-XXXX-XXXX-XXXX-ABCD"
+  # PEM EC P-256 private key (PKCS#8) -- manager only, the sole JWT issuer.
+  jwt-signing-key: ""
+  # PEM EC P-256 public key (SPKI) -- manager also verifies its own tokens.
+  jwt-verify-key: ""
+
+# --- Ops observability (PodDisruptionBudget / PrometheusRule /
+# ServiceMonitor) ---------------------------------------------------------
+# Release-audit finding (gh-148/gh-150): this chart shipped 0
+# PodDisruptionBudgets and 0 PrometheusRule/ServiceMonitor objects. Both
+# assume the Prometheus Operator CRDs (monitoring.coreos.com/v1, policy/v1
+# is core) are already installed in-cluster -- disable the relevant toggle
+# if not. Pattern mirrors k8s/helm/svc-ingest's values.yaml (same section).
+
+# maxUnavailable (not minAvailable) deliberately -- at replicaCount: 1
+# (alpha/beta/gamma), minAvailable: 1 would block ALL voluntary
+# disruptions (including node drains) since 0 replicas could ever remain
+# healthy; maxUnavailable: 1 computes desiredHealthy = replicas - 1, which
+# is 0 at replicas: 1, so it always permits eviction of the sole pod while
+# still capping disruption to 1 pod at a time once replicaCount scales up
+# (prod: 3, see replicaCount above).
+pdb:
+  enabled: true
+  maxUnavailable: 1
+
+# Label most Prometheus Operator installs (kube-prometheus-stack's default
+# ruleSelector/serviceMonitorSelector) require to discover a
+# PrometheusRule/ServiceMonitor -- conventionally the Prometheus Operator's
+# own Helm release name. Override per-cluster if that release isn't named
+# "prometheus"; set to "" to omit the label entirely (e.g. an Operator
+# configured with an empty/any selector).
+monitoring:
+  releaseLabel: "prometheus"
+
+# services/manager/src has no custom counter!/histogram!/gauge! metrics as
+# of this pass (grep-verified) -- only the bare Prometheus exporter mount
+# (skauswatch_telemetry::install_metrics_exporter). No error/failure-rate
+# alert is added below since there is no real metric to alert on yet.
+# Baseline for now is target-down only. Revisit once the service emits a
+# request/auth-failure error counter.
+prometheusRule:
+  enabled: true
+  additionalLabels: {}
+  targetDownFor: "5m"
+
+# Scrapes the Service (templates/service.yaml) on its "metrics" port
+# (:9090) -- not the "http" or "grpc" ports. See templates/servicemonitor.yaml.
+serviceMonitor:
+  enabled: true
+  additionalLabels: {}
+  interval: "30s"
+  scrapeTimeout: "10s"

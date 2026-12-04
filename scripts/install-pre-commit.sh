@@ -83,8 +83,16 @@ install_hooks() {
 }
 
 verify() {
-    local root hook target
+    local root hooks_dir hook target
     root="$(git rev-parse --show-toplevel 2>/dev/null)" || err "Not inside a git repository"
+
+    # In a LINKED WORKTREE, .git is a file pointing at the real gitdir, so
+    # "$root/.git/hooks" does not exist and every hook reads as NOT INSTALLED.
+    # rev-parse --git-path resolves the true hooks dir in both layouts, and
+    # honours core.hooksPath. A false negative here is the exact failure this
+    # check exists to catch, so it must not depend on the repo layout.
+    hooks_dir="$(git rev-parse --git-path hooks)"
+    [[ "$hooks_dir" = /* ]] || hooks_dir="$root/$hooks_dir"
 
     command -v pre-commit >/dev/null 2>&1 \
         && ok "framework: $(pre-commit --version)" \
@@ -96,7 +104,7 @@ verify() {
 
     # A hook that exists but is empty is a silent no-op — treat it as a failure.
     for hook in pre-commit pre-push; do
-        target="$root/.git/hooks/$hook"
+        target="$hooks_dir/$hook"
         if [[ ! -f "$target" ]]; then
             warn "$hook: NOT INSTALLED"
         elif [[ ! -s "$target" ]]; then

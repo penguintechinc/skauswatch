@@ -123,7 +123,13 @@ fn health_json(receiver_ok: bool) -> serde_json::Value {
 /// Probes `{logs_url}/healthz` with the v1 5s timeout; only an exact
 /// 200 counts as healthy (v1 `resp.status_code == 200`).
 async fn probe_logs(base_url: &str) -> bool {
-    let resp = reqwest::Client::new()
+    // A bounds-build failure (see `state::http_client`'s doc comment for why
+    // that's practically unreachable here) degrades the same as any other
+    // transport failure: not-ok, matching the v1 liveness-probe semantics.
+    let Ok(client) = crate::state::http_client() else {
+        return false;
+    };
+    let resp = client
         .get(format!("{base_url}/healthz"))
         .timeout(Duration::from_secs(5))
         .send()
@@ -193,7 +199,9 @@ pub(crate) async fn proxy_ingest(
     ApiJson(body): ApiJson<serde_json::Value>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), ApiError> {
     let settings = SiemSettings::from_env();
-    let mut req = reqwest::Client::new()
+    let client =
+        crate::state::http_client().map_err(|e| ApiError::internal("logs ingest client", e))?;
+    let mut req = client
         .post(format!("{}/ingest", settings.logs_url))
         .timeout(Duration::from_secs(10))
         .json(&body);
@@ -284,7 +292,9 @@ async fn os_search(
     base_url: &str,
     body: &serde_json::Value,
 ) -> Result<serde_json::Value, ApiError> {
-    let resp = reqwest::Client::new()
+    let client =
+        crate::state::http_client().map_err(|e| ApiError::internal("opensearch client", e))?;
+    let resp = client
         .post(format!("{base_url}/{LOG_INDEX}/_search"))
         .timeout(Duration::from_secs(10))
         .json(body)
@@ -515,7 +525,7 @@ pub(crate) async fn update_siem_config(
     user: CurrentUser,
     ApiJson(body): ApiJson<serde_json::Value>,
 ) -> Result<Response, ApiError> {
-    user.require_role(&["admin"])?;
+    user.require_scope("siem:admin")?;
 
     let empty = serde_json::Map::new();
     let map = match &body {
@@ -646,10 +656,14 @@ mod tests {
     }
 
     #[test]
-    fn config_put_role_gate_is_admin_only() {
-        assert!(user_with_role("admin").require_role(&["admin"]).is_ok());
+    fn config_put_scope_gate_is_admin_only() {
+        // `update_siem_config` gates on `siem:admin`; only `admin`'s bundle
+        // carries the `*:admin` wildcard that satisfies it — same
+        // admin-only semantics the former `require_role(&["admin"])` gate
+        // enforced by literal role-string equality.
+        assert!(user_with_role("admin").require_scope("siem:admin").is_ok());
         for role in ["maintainer", "viewer"] {
-            match user_with_role(role).require_role(&["admin"]) {
+            match user_with_role(role).require_scope("siem:admin") {
                 Err(ApiError::Forbidden(msg)) => assert_eq!(msg, "Insufficient permissions"),
                 other => panic!("expected 403 for {role}, got {other:?}"),
             }
