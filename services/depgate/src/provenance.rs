@@ -106,15 +106,15 @@ fn parse_cosign_manifest(bytes: &[u8]) -> Option<(String, String)> {
 /// cryptographic failure — never panics on attacker-influenced input.
 fn verify_rsa_signature(public_key_pem: &str, payload: &[u8], signature_b64: &str) -> bool {
     use base64::Engine as _;
-    use rsa::RsaPublicKey;
+    use rsa::PublicKey;
     use rsa::pkcs1::DecodeRsaPublicKey as _;
     use rsa::pkcs1v15::{Signature, VerifyingKey};
     use rsa::pkcs8::DecodePublicKey as _;
     use rsa::sha2::Sha256;
     use rsa::signature::Verifier as _;
 
-    let Ok(pub_key) = RsaPublicKey::from_public_key_pem(public_key_pem)
-        .or_else(|_| RsaPublicKey::from_pkcs1_pem(public_key_pem))
+    let Ok(pub_key) = PublicKey::from_public_key_pem(public_key_pem)
+        .or_else(|_| PublicKey::from_pkcs1_pem(public_key_pem))
     else {
         return false;
     };
@@ -191,13 +191,13 @@ mod tests {
 
     fn sign_payload(payload: &[u8]) -> String {
         use base64::Engine as _;
-        use rsa::RsaPrivateKey;
+        use rsa::PrivateKey;
         use rsa::pkcs1v15::SigningKey;
         use rsa::pkcs8::DecodePrivateKey as _;
         use rsa::sha2::Sha256;
         use rsa::signature::{SignatureEncoding as _, Signer as _};
 
-        let key = RsaPrivateKey::from_pkcs8_pem(&test_keypair().0).expect("parse test key");
+        let key = PrivateKey::from_pkcs8_pem(&test_keypair().0).expect("parse test key");
         let signing_key = SigningKey::<Sha256>::new(key);
         let signature = signing_key.sign(payload);
         base64::engine::general_purpose::STANDARD.encode(signature.to_bytes())

@@ -230,14 +230,12 @@ pub(crate) async fn get_batch(
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use crate::routes::test_support;
-    use penguin_licensing::{LicenseClient, LicenseConfig};
+    use penguin_licensing::LicenseClient;
     use sqlx::Row;
     use std::sync::Arc;
 
     fn dev_license() -> Arc<LicenseClient> {
-        let cfg =
-            LicenseConfig::new("skauswatch").unwrap_or_else(|e| panic!("license config: {e}"));
-        LicenseClient::new(cfg).unwrap_or_else(|e| panic!("license client: {e}"))
+        skauswatch_testkit::license::dev_license("skauswatch")
     }
 
     fn tenant_uuid(s: &str) -> uuid::Uuid {

@@ -337,17 +337,9 @@ mod tests {
         use axum::body::Body;
         use axum::http::Request as HttpRequest;
         use axum::http::header::AUTHORIZATION;
-        use penguin_licensing::{LicenseClient, LicenseConfig};
 
-        let cfg = match LicenseConfig::new("skauswatch") {
-            Ok(c) => c,
-            Err(e) => panic!("license config: {e}"),
-        };
-        let license = match LicenseClient::new(cfg) {
-            Ok(c) => c,
-            Err(e) => panic!("license client: {e}"),
-        };
-        let state = AppStateInner::for_tests(license);
+        let state =
+            AppStateInner::for_tests(skauswatch_testkit::license::dev_license("skauswatch"));
         let token = skauswatch_testkit::jwt::mint_claims_token(
             skauswatch_testkit::jwt::signing_key(),
             "5",

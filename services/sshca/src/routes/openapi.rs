@@ -122,33 +122,18 @@ mod tests {
     use std::path::Path;
     use std::sync::Arc;
 
-    use penguin_licensing::{LicenseClient, LicenseConfig};
+    use penguin_licensing::LicenseClient;
 
     use super::*;
     use crate::ca::SshCa;
     use crate::store::CertStore;
 
     fn dev_license() -> Arc<LicenseClient> {
-        let cfg = match LicenseConfig::new("skauswatch") {
-            Ok(c) => c,
-            Err(e) => panic!("license config: {e}"),
-        };
-        match LicenseClient::new(cfg) {
-            Ok(c) => c,
-            Err(e) => panic!("license client: {e}"),
-        }
+        skauswatch_testkit::license::dev_license("skauswatch")
     }
 
     fn gated_license() -> Arc<LicenseClient> {
-        let mut cfg = match LicenseConfig::new("skauswatch") {
-            Ok(c) => c,
-            Err(e) => panic!("license config: {e}"),
-        };
-        cfg.release_mode = true;
-        match LicenseClient::new(cfg) {
-            Ok(c) => c,
-            Err(e) => panic!("license client: {e}"),
-        }
+        skauswatch_testkit::license::gated_license("skauswatch")
     }
 
     fn test_state(license: Arc<LicenseClient>) -> AppState {

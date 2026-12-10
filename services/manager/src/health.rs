@@ -126,18 +126,9 @@ async fn readyz(State(readiness): State<Readiness>) -> (StatusCode, Json<serde_j
 mod tests {
     use super::*;
     use crate::state::AppStateInner;
-    use penguin_licensing::{LicenseClient, LicenseConfig};
 
     fn test_state() -> AppState {
-        let cfg = match LicenseConfig::new("skauswatch") {
-            Ok(c) => c,
-            Err(e) => panic!("license config: {e}"),
-        };
-        let client = match LicenseClient::new(cfg) {
-            Ok(c) => c,
-            Err(e) => panic!("license client: {e}"),
-        };
-        AppStateInner::for_tests(client)
+        AppStateInner::for_tests(skauswatch_testkit::license::dev_license("skauswatch"))
     }
 
     #[test]

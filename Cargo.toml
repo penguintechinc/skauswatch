@@ -12,7 +12,7 @@ authors = ["Penguin Tech Inc <support@penguintech.io>"]
 
 [workspace.dependencies]
 # Shared libraries (penguin-libs) — pinned git rev until 0.1.0 hits crates.io
-penguin-licensing = { git = "https://github.com/penguintechinc/penguin-libs", rev = "d9b88bfe2959ea04845b12666c7c193b1028507f", package = "penguin-licensing" }
+penguin-licensing = { git = "https://github.com/penguintechinc/penguin-libs", rev = "c67588ac9e7fd92d29df1af098e60fcda234e42c", package = "penguin-licensing" }
 
 # Internal crates
 skauswatch-common = { path = "crates/skauswatch-common" }
@@ -40,7 +40,7 @@ skauswatch-identity = { path = "crates/skauswatch-identity" }
 skauswatch-ocsf = { path = "crates/skauswatch-ocsf" }
 
 # Async runtime
-tokio = { version = "=1.52.3", features = ["full"] }
+tokio = { version = "=1.54.1", features = ["full"] }
 tokio-stream = "=0.1.18"
 futures = "=0.3.32"
 async-trait = "=0.1.89"
@@ -72,7 +72,7 @@ protox = "=0.9.1"
 hyper-util = { version = "=0.1.20", default-features = false, features = ["tokio"] }
 
 # Database
-sqlx = { version = "=0.9.0", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "sqlite", "chrono", "uuid", "json", "macros", "migrate"] }
+sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "sqlite", "chrono", "uuid", "json", "macros", "migrate"] }
 
 # Cache / streams (Valkey/Redis)
 # default-nil-types: without it, fred's generic collection decode (e.g.
@@ -103,13 +103,13 @@ fred = { version = "=10.1.0", features = ["default-nil-types", "i-scripts"] }
 # "rustls" on an AWS SDK crate, since upstream has repointed that exact name at
 # the legacy `tls-rustls` stack on other SDK crates (see aws-sdk-secretsmanager
 # below) and could do so here in a future release.
-aws-config = { version = "=1.9.0", default-features = false, features = [
+aws-config = { version = "=1.14.0", default-features = false, features = [
     "default-https-client",
     "rt-tokio",
     "credentials-process",
     "sso",
 ] }
-aws-sdk-s3 = { version = "=1.138.0", default-features = false, features = [
+aws-sdk-s3 = { version = "=1.165.0", default-features = false, features = [
     "sigv4a",
     "http-1x",
     "default-https-client",
@@ -122,7 +122,7 @@ aws-sdk-s3 = { version = "=1.138.0", default-features = false, features = [
 # transitively via aws-config's "sso" feature at a compatible version; same
 # trim as aws-sdk-s3/aws-sdk-secretsmanager above — no sigv4a/http-1x needed
 # for a low-volume control-plane API like STS.
-aws-sdk-sts = { version = "=1.108.0", default-features = false, features = [
+aws-sdk-sts = { version = "=1.133.0", default-features = false, features = [
     "default-https-client",
     "rt-tokio",
 ] }
@@ -132,10 +132,10 @@ aws-sdk-sts = { version = "=1.108.0", default-features = false, features = [
 # backend (default in the tree via rustls) enables RSA key generation; ring off.
 rcgen = { version = "=0.14.8", default-features = false, features = ["crypto", "pem", "aws_lc_rs", "x509-parser"] }
 x509-parser = "=0.18.1"
-time = { version = "=0.3.53", default-features = false, features = ["std"] }
+time = { version = "=0.3.55", default-features = false, features = ["std"] }
 
 # YARA malware pattern matching (scanner): pure-Rust engine, no C deps
-yara-x = "=1.19.0"
+yara-x = "=1.25.0"
 
 # Vault: shared crypto crate + AES-256-GCM envelope (cross-decrypt parity
 # with v1 Python cryptography AESGCM — see docs/v2-port/vault-crypto-gate.md)
@@ -154,7 +154,7 @@ aes-gcm = { version = "=0.10.3", features = ["getrandom"] }
 # builds the client directly via `Config::builder()` with static credentials
 # (see services/worker-vault-sync/src/providers/aws.rs) — no SSO/STS/profile
 # resolution needed — so only the modern HTTP client + tokio runtime are kept.
-aws-sdk-secretsmanager = { version = "=1.90.0", default-features = false, features = [
+aws-sdk-secretsmanager = { version = "=1.132.0", default-features = false, features = [
     "default-https-client",
     "rt-tokio",
 ] }
@@ -172,7 +172,7 @@ walkdir = "=2.5.0"
 # Both versions already resolve transitively elsewhere in the tree
 # (see `cargo tree -i regex@1.13.0` / `-i tempfile@3.27.0`) — pinning them
 # as direct deps here does not move anything already locked.
-regex = "=1.13.0"
+regex = "=1.13.2"
 tempfile = "=3.27.0"
 
 
@@ -193,8 +193,8 @@ sha1 = "=0.10.7"
 # `archive.zip` are deflate, so that is the only codec enabled here. Shrinking
 # the dependency surface beats widening license policy for codecs we do not
 # decompress.
-zip = { version = "=8.6.0", default-features = false, features = ["deflate"] }
-flate2 = "=1.1.9"
+zip = { version = "=9.9.0", default-features = false, features = ["deflate"] }
+flate2 = "=1.1.11"
 
 # AuthN/Z
 bcrypt = "=0.19.2"
@@ -204,29 +204,29 @@ hmac = "=0.12.1"
 # EncodingKey::from_ec_pem/DecodingKey::from_ec_pem require the `pem`+
 # `simple_asn1` parsers `use_pem` pulls in — `rust_crypto` alone (the
 # in-memory ecdsa/p256/rsa backends) does not gate them in.
-jsonwebtoken = { version = "=10.4.0", default-features = false, features = ["rust_crypto", "use_pem"] }
+jsonwebtoken = { version = "=12.0.0", default-features = false, features = ["rust_crypto", "use_pem"] }
 openidconnect = "=4.0.1"
 # Ephemeral dev-only EC keypair generation (skauswatch-auth's
 # JWT_SIGNING_KEY/JWT_VERIFY_KEY unset-in-non-production fallback) — same
 # P-256 backend jsonwebtoken's `rust_crypto` feature already resolves,
 # pinned directly (with explicit features, not relying on jsonwebtoken's own
 # feature selection) so keygen + PKCS#8/SPKI PEM encoding are available.
-p256 = { version = "=0.13.2", default-features = false, features = ["arithmetic", "ecdsa", "pem", "std"] }
-pkcs8 = { version = "=0.10.2", default-features = false, features = ["alloc", "std", "pem"] }
+p256 = { version = "=0.14.0", default-features = false, features = ["arithmetic", "ecdsa", "getrandom", "pem", "std"] }
+pkcs8 = { version = "=0.11.0", default-features = false, features = ["alloc", "std", "pem"] }
 rand_core = { version = "=0.6.4", default-features = false, features = ["std"] }
 # HttpOnly session cookies (H2 audit fix: webui JWT moves out of
 # localStorage) + the `sw_csrf` double-submit cookie — already resolved in
 # the tree as `axum-test`'s dev-dependency; pinned here at the same version
-# (0.18.1) so `services/manager` can depend on it directly for production
+# (0.18.3) so `services/manager` can depend on it directly for production
 # Set-Cookie construction, not just test-time parsing.
-cookie = { version = "=0.18.1", default-features = false }
+cookie = { version = "=0.18.3", default-features = false }
 
 # HTTP client
 reqwest = { version = "=0.13.4", default-features = false, features = ["rustls", "json", "gzip"] }
 
 # Serialization
-serde = { version = "=1.0.228", features = ["derive"] }
-serde_json = "=1.0.150"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
 
 # Observability
 tracing = "=0.1.44"
@@ -235,18 +235,17 @@ metrics = "=0.24.6"
 metrics-exporter-prometheus = "=0.18.3"
 
 # Utilities
-thiserror = "=2.0.18"
-anyhow = "=1.0.103"
+thiserror = "=2.0.21"
+anyhow = "=1.0.105"
 figment = { version = "=0.10.19", features = ["env"] }
 arc-swap = "=1.9.2"
 sha2 = "=0.10.9"
 md-5 = "=0.11.0"
-url = { version = "=2.5.8", features = ["serde"] }
-uuid = { version = "=1.23.5", features = ["v4", "serde"] }
+url = { version = "=2.5.9", features = ["serde"] }
+uuid = { version = "=1.29.3", features = ["v4", "serde"] }
 
-# SSH certificate authority (sshca): OpenSSH cert signing/parsing. 0.7 is a
-# release candidate (pre-release, forbidden) — pin the current stable 0.6.7.
-ssh-key = { version = "=0.6.7", default-features = false, features = ["std", "ed25519", "rsa", "p256", "p384", "getrandom"] }
+# SSH certificate authority (sshca): OpenSSH cert signing/parsing.
+ssh-key = { version = "=0.7.0", default-features = false, features = ["std", "ed25519", "rsa", "p256", "p384", "getrandom"] }
 chrono = { version = "=0.4.45", features = ["serde"] }
 bytes = "=1.12.1"
 base64 = "=0.22.1"
@@ -268,7 +267,7 @@ axum-test = "=21.0.0"
 # rustls pinned to 0.23.45 to resolve RUSTSEC-2026-0285 (gh-146): TLS 1.3
 # handshake messages accepted across encryption-level boundaries in <0.23.45.
 spiffe = { version = "=0.16.0", default-features = false, features = ["workload-api"] }
-rustls = "=0.23.45"
+rustls = "=0.23.48"
 tokio-rustls = "=0.26.4"
 
 # Vault cloud-sync (Phase 12): Azure Key Vault / GCP Secret Manager /
@@ -280,7 +279,7 @@ tokio-rustls = "=0.26.4"
 # replacement (same org, modern azure_core 1.x generated-client stack).
 # OCI has no mature Rust SDK at all — reqwest + hand-rolled RSA-SHA256
 # request signing (`rsa` crate) instead; see providers/oracle.rs.
-azure_security_keyvault_secrets = "=1.0.0"
+azure_security_keyvault_secrets = "=1.0.1"
 azure_identity = "=1.0.0"
 azure_core = "=1.1.0"
 # Test-only: azure_core doesn't re-export `Transport` (used by
@@ -291,18 +290,16 @@ typespec_client_core = "=1.1.0"
 google-cloud-secretmanager-v1 = "=1.12.0"
 google-cloud-auth = "=1.15.0"
 google-cloud-gax = "=1.13.0"
-kube = { version = "=4.2.0", default-features = false, features = ["client", "rustls-tls"] }
+kube = { version = "=4.2.1", default-features = false, features = ["client", "rustls-tls"] }
 k8s-openapi = { version = "=0.28.0", features = ["v1_34"] }
 # kube::Config::auth_info.token needs a secrecy::SecretString directly —
 # already in the dependency graph transitively via kube-client, pinned here
 # as a direct dep since providers/kubernetes.rs constructs one explicitly.
 secrecy = "=0.10.3"
-# rsa 0.10 is still release-candidate-only (0.10.0-rc.x) — pre-release,
-# forbidden (same policy already applied to `ssh-key` above); 0.9.10 is the
-# latest stable line. `sha2` feature re-exports the `sha2` crate (used for
-# OCI's RSA-SHA256 request signing) at a version guaranteed compatible with
-# the `Sha256`/digest traits `rsa`'s own signing types expect.
-rsa = { version = "=0.9.10", features = ["sha2"] }
+# RSA-SHA256 request signing for OCI provider (providers/oracle.rs).
+# rsa 0.10.0 stable resolves RUSTSEC-2023-0071 (Marvin timing side-channel)
+# and moves off crypto-bigint 0.5.5 (RUSTSEC-2026-0387).
+rsa = { version = "=0.10.0", features = ["std", "pkcs1v15", "encoding"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

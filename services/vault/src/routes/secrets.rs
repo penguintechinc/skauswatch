@@ -766,15 +766,14 @@ mod tests {
     use std::collections::HashSet;
 
     use axum_test::TestServer;
-    use penguin_licensing::{LicenseClient, LicenseConfig};
+    use penguin_licensing::LicenseClient;
     use skauswatch_vault::EnvelopeEncryption;
 
     use super::*;
     use crate::state::AppStateInner;
 
     fn dev_license() -> std::sync::Arc<LicenseClient> {
-        let cfg = LicenseConfig::new("skauswatch").expect("config");
-        LicenseClient::new(cfg).expect("client")
+        skauswatch_testkit::license::dev_license("skauswatch")
     }
 
     fn test_server() -> TestServer {

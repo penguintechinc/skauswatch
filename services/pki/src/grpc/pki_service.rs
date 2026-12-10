@@ -1604,18 +1604,10 @@ mod tests {
 
     // ---------- issuance flag gate ----------
 
-    /// `release_mode = true` license client (flags default OFF) — mirrors
+    /// Fail-closed license client (flags default OFF) — mirrors
     /// `routes::tests::gated_license`.
     fn gated_license() -> std::sync::Arc<penguin_licensing::LicenseClient> {
-        let mut cfg = match penguin_licensing::LicenseConfig::new("skauswatch") {
-            Ok(c) => c,
-            Err(e) => panic!("license config: {e}"),
-        };
-        cfg.release_mode = true;
-        match penguin_licensing::LicenseClient::new(cfg) {
-            Ok(c) => c,
-            Err(e) => panic!("license client: {e}"),
-        }
+        skauswatch_testkit::license::gated_license("skauswatch")
     }
 
     #[tokio::test]

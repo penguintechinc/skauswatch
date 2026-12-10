@@ -669,38 +669,23 @@ pub(crate) async fn get_plan(
 mod tests {
     use std::sync::Arc;
 
-    use penguin_licensing::{LicenseClient, LicenseConfig};
+    use penguin_licensing::LicenseClient;
     use wiremock::matchers::{body_json, header, method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
     use crate::state::AppStateInner;
 
-    /// Dev-mode license client — bypass evaluates every flag enabled.
+    /// Dev-mode license client — bypass + seeded flags.
     fn dev_license() -> Arc<LicenseClient> {
-        let cfg = match LicenseConfig::new("skauswatch") {
-            Ok(c) => c,
-            Err(e) => panic!("license config: {e}"),
-        };
-        match LicenseClient::new(cfg) {
-            Ok(c) => c,
-            Err(e) => panic!("license client: {e}"),
-        }
+        skauswatch_testkit::license::dev_license("skauswatch")
     }
 
-    /// Release-mode client with no license/PostHog keys: refresh stays fully
+    /// Gated client with no license/PostHog keys: refresh stays fully
     /// offline (community fallback + empty flag set), so `skauswatch.codescan`
     /// reads disabled — the gate's fail-safe default-OFF path.
     fn gated_license() -> Arc<LicenseClient> {
-        let mut cfg = match LicenseConfig::new("skauswatch") {
-            Ok(c) => c,
-            Err(e) => panic!("license config: {e}"),
-        };
-        cfg.release_mode = true;
-        match LicenseClient::new(cfg) {
-            Ok(c) => c,
-            Err(e) => panic!("license client: {e}"),
-        }
+        skauswatch_testkit::license::gated_license("skauswatch")
     }
 
     /// Boots a TestServer with only the codescan router nested under /api/v1 —

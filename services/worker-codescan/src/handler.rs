@@ -1443,7 +1443,7 @@ mod tests {
     use std::collections::HashMap;
     use std::sync::Arc;
 
-    use penguin_licensing::{LicenseClient, LicenseConfig};
+    use penguin_licensing::LicenseClient;
     use sqlx::Row;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -1459,32 +1459,15 @@ mod tests {
     /// never sets it), so it exercises the "Enterprise-licensed, WaddleAI
     /// unconfigured" degrade path unless a test opts into a real mock via
     /// `sentinel_config_with_waddleai`.
-    #[allow(clippy::panic)]
     fn dev_license() -> Arc<LicenseClient> {
-        let cfg = match LicenseConfig::new("skauswatch") {
-            Ok(c) => c,
-            Err(e) => panic!("license config: {e}"),
-        };
-        match LicenseClient::new(cfg) {
-            Ok(c) => c,
-            Err(e) => panic!("license client: {e}"),
-        }
+        skauswatch_testkit::license::dev_license("skauswatch")
     }
 
     /// A license client with the dev bypass disabled — resolves to
     /// `Tier::Free` with no license server reachable (fail-safe default),
     /// for proving P3's Enterprise gate actually gates.
-    #[allow(clippy::panic)]
     fn gated_license() -> Arc<LicenseClient> {
-        let mut cfg = match LicenseConfig::new("skauswatch") {
-            Ok(c) => c,
-            Err(e) => panic!("license config: {e}"),
-        };
-        cfg.release_mode = true;
-        match LicenseClient::new(cfg) {
-            Ok(c) => c,
-            Err(e) => panic!("license client: {e}"),
-        }
+        skauswatch_testkit::license::gated_license("skauswatch")
     }
 
     #[test]

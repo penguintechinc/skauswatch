@@ -150,8 +150,8 @@ up() {
   echo "== valkey (db 0 = v1, db 1 = v2) =="
   docker run -d --name "$REDIS" --network "$NET" "$REDIS_IMG" >/dev/null
 
-  echo "== stub upstream (scanner / worker-codescan / logs / S3) =="
-  docker run -d --name "$STUB" --network "$NET" \
+  echo "== stub upstream (scanner / worker-codescan / logs / S3 / license+flags) =="
+  docker run -d --name "$STUB" --network "$NET" --network-alias stub.localhost \
     -v "$HERE/stub_upstream.py":/stub.py:ro \
     "$PY_IMG" python3 /stub.py >/dev/null
 
@@ -234,7 +234,10 @@ up() {
     -e RATE_LIMIT_GLOBAL_BURST=1000000 \
     -e RATE_LIMIT_AUTH_BURST=1000000 \
     -e GRPC_ENABLED=false \
-    -e LICENSE_SERVER_URL="http://$STUB:9999" \
+    -e LICENSE_SERVER_URL="http://stub.localhost:9999" \
+    -e POSTHOG_HOST="http://stub.localhost:9999" \
+    -e POSTHOG_KEY="phc_parity" \
+    -e LICENSE_KEY="PENG-PARITY" \
     -e SCANNER_URL="http://$STUB:9999" \
     -e WORKER_CODESCAN_URL="http://$STUB:9999" \
     -e LOGS_URL="http://$STUB:9999" \

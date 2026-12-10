@@ -252,15 +252,15 @@ fn hmac_verify(key: &str, message: &str, signature_hex: &str) -> bool {
 /// `RSASSA-PKCS1-v1_5`-SHA256, the same scheme+primitives
 /// `src/provenance.rs` uses to verify cosign signatures.
 fn rsa_sign(private_key_pem: &str, message: &str) -> Result<String, BundleError> {
-    use rsa::RsaPrivateKey;
+    use rsa::PrivateKey;
     use rsa::pkcs1::DecodeRsaPrivateKey as _;
     use rsa::pkcs1v15::SigningKey;
     use rsa::pkcs8::DecodePrivateKey as _;
     use rsa::sha2::Sha256;
     use rsa::signature::{SignatureEncoding as _, Signer as _};
 
-    let key = RsaPrivateKey::from_pkcs8_pem(private_key_pem)
-        .or_else(|_| RsaPrivateKey::from_pkcs1_pem(private_key_pem))
+    let key = PrivateKey::from_pkcs8_pem(private_key_pem)
+        .or_else(|_| PrivateKey::from_pkcs1_pem(private_key_pem))
         .map_err(|e| BundleError::InvalidSigningKey(e.to_string()))?;
     let signing_key = SigningKey::<Sha256>::new(key);
     let signature = signing_key.sign(message.as_bytes());
@@ -271,15 +271,15 @@ fn rsa_sign(private_key_pem: &str, message: &str) -> Result<String, BundleError>
 /// (accepts PKCS#8 SPKI or PKCS#1 PEM). `false` for any parse or
 /// cryptographic failure.
 fn rsa_verify(public_key_pem: &str, message: &str, signature_hex: &str) -> bool {
-    use rsa::RsaPublicKey;
+    use rsa::PublicKey;
     use rsa::pkcs1::DecodeRsaPublicKey as _;
     use rsa::pkcs1v15::{Signature, VerifyingKey};
     use rsa::pkcs8::DecodePublicKey as _;
     use rsa::sha2::Sha256;
     use rsa::signature::Verifier as _;
 
-    let Ok(pub_key) = RsaPublicKey::from_public_key_pem(public_key_pem)
-        .or_else(|_| RsaPublicKey::from_pkcs1_pem(public_key_pem))
+    let Ok(pub_key) = PublicKey::from_public_key_pem(public_key_pem)
+        .or_else(|_| PublicKey::from_pkcs1_pem(public_key_pem))
     else {
         return false;
     };
@@ -718,7 +718,7 @@ mod tests {
         let options = zip::write::SimpleFileOptions::default();
         for i in 0..archive.len() {
             let mut entry = archive.by_index(i).expect("read entry");
-            let name = entry.name().to_owned();
+            let name = entry.name().expect("entry name").into_owned();
             let mut buf = Vec::new();
             entry.read_to_end(&mut buf).expect("read entry bytes");
             if name == target_name {

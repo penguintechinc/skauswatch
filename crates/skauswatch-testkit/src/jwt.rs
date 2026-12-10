@@ -36,7 +36,8 @@ const TEST_TTL_SECONDS: i64 = 300;
 /// under test.
 #[allow(clippy::panic)]
 fn generate_es256_keypair() -> (EncodingKey, DecodingKey) {
-    let secret = p256::SecretKey::random(&mut rand_core::OsRng);
+    use p256::elliptic_curve::Generate as _;
+    let secret = p256::SecretKey::generate();
     let private_pem = secret
         .to_pkcs8_pem(pkcs8::LineEnding::LF)
         .unwrap_or_else(|e| panic!("skauswatch-testkit: fixture keypair private PEM encode: {e}"));

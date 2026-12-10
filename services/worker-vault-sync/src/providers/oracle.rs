@@ -22,7 +22,7 @@ const VAULT_TAG_SECRET_ID_KEY: &str = "vault-secret-id";
 /// [sign]: https://docs.oracle.com/en-us/iaas/Content/API/Concepts/signingrequests.htm
 pub mod signing {
     use base64::Engine as _;
-    use rsa::RsaPrivateKey;
+    use rsa::PrivateKey;
     use rsa::pkcs1::DecodeRsaPrivateKey as _;
     use rsa::pkcs1v15::SigningKey;
     use rsa::pkcs8::DecodePrivateKey as _;
@@ -48,8 +48,8 @@ pub mod signing {
             user: &str,
             fingerprint: &str,
         ) -> Result<Self, String> {
-            let key = RsaPrivateKey::from_pkcs8_pem(private_key_pem)
-                .or_else(|_| RsaPrivateKey::from_pkcs1_pem(private_key_pem))
+            let key = PrivateKey::from_pkcs8_pem(private_key_pem)
+                .or_else(|_| PrivateKey::from_pkcs1_pem(private_key_pem))
                 .map_err(|e| {
                     format!("invalid RSA private key (PKCS#1/PKCS#8 only, unencrypted): {e}")
                 })?;
@@ -238,7 +238,7 @@ pub mod signing {
                 date: Thu, 05 Jan 2023 22:57:22 GMT\n\
                 host: vaults.us-ashburn-1.oci.oraclecloud.com";
 
-            let private_key = RsaPrivateKey::from_pkcs1_pem(&TEST_KEY_PEM).expect("parse test key");
+            let private_key = PrivateKey::from_pkcs1_pem(&TEST_KEY_PEM).expect("parse test key");
             let verifying_key = VerifyingKey::<Sha256>::new(private_key.to_public_key());
             verifying_key
                 .verify(signing_string.as_bytes(), &signature)

@@ -171,15 +171,9 @@ mod tests {
     use super::*;
 
     fn test_server() -> axum_test::TestServer {
-        let cfg = match penguin_licensing::LicenseConfig::new("skauswatch") {
-            Ok(c) => c,
-            Err(e) => panic!("config: {e}"),
-        };
-        let client = match penguin_licensing::LicenseClient::new(cfg) {
-            Ok(c) => c,
-            Err(e) => panic!("client: {e}"),
-        };
-        let state = crate::state::AppStateInner::for_tests(client);
+        let state = crate::state::AppStateInner::for_tests(
+            skauswatch_testkit::license::dev_license("skauswatch"),
+        );
         let app = axum::Router::new()
             .nest("/api/v1", super::router())
             .with_state(state);
@@ -229,14 +223,7 @@ mod tests {
     }
 
     fn dev_client() -> std::sync::Arc<penguin_licensing::LicenseClient> {
-        let cfg = match penguin_licensing::LicenseConfig::new("skauswatch") {
-            Ok(c) => c,
-            Err(e) => panic!("config: {e}"),
-        };
-        match penguin_licensing::LicenseClient::new(cfg) {
-            Ok(c) => c,
-            Err(e) => panic!("client: {e}"),
-        }
+        skauswatch_testkit::license::dev_license("skauswatch")
     }
 
     #[tokio::test]

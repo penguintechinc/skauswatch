@@ -101,20 +101,9 @@ mod tests {
     use axum::http::StatusCode;
 
     use crate::state::AppStateInner;
-    use penguin_licensing::{LicenseClient, LicenseConfig};
-
     fn test_server() -> axum_test::TestServer {
-        // Dev-mode client (release_mode=false) — bypass grants everything
-        // without touching the network.
-        let cfg = match LicenseConfig::new("skauswatch") {
-            Ok(c) => c,
-            Err(e) => panic!("config: {e}"),
-        };
-        let client = match LicenseClient::new(cfg) {
-            Ok(c) => c,
-            Err(e) => panic!("client: {e}"),
-        };
-        let state = AppStateInner::for_tests(client);
+        let state =
+            AppStateInner::for_tests(skauswatch_testkit::license::dev_license("skauswatch"));
         let app = crate::routes::router(state);
         axum_test::TestServer::new(app)
     }

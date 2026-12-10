@@ -122,11 +122,8 @@ impl AppStateInner {
     /// `false`, so [`penguin_licensing::LicenseClient::flag_enabled`] always
     /// returns `true` (bypass). Fully offline/synchronous: no network calls.
     #[cfg(test)]
-    #[allow(clippy::panic)] // test-only helper fails loudly by design
     fn dev_license() -> Arc<LicenseClient> {
-        let cfg = penguin_licensing::LicenseConfig::new("skauswatch")
-            .unwrap_or_else(|e| panic!("license config: {e}"));
-        LicenseClient::new(cfg).unwrap_or_else(|e| panic!("license client: {e}"))
+        skauswatch_testkit::license::dev_license("skauswatch")
     }
 
     /// Self-contained test constructor mirroring the manager's

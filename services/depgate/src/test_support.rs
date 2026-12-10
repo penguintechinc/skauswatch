@@ -15,8 +15,8 @@
 
 use std::sync::LazyLock;
 
-use rsa::RsaPrivateKey;
 use rsa::pkcs8::{EncodePrivateKey as _, EncodePublicKey as _, LineEnding};
+use rsa::{Generate as _, PrivateKey};
 
 /// A process-wide RSA-2048 test keypair `(private_pkcs8_pem, public_spki_pem)`,
 /// generated once per test binary run — 2048-bit RSA keygen isn't free, and
@@ -24,8 +24,7 @@ use rsa::pkcs8::{EncodePrivateKey as _, EncodePublicKey as _, LineEnding};
 /// against.
 pub(crate) fn test_keypair() -> &'static (String, String) {
     static KEYPAIR: LazyLock<(String, String)> = LazyLock::new(|| {
-        let key = RsaPrivateKey::new(&mut rsa::rand_core::OsRng, 2048)
-            .expect("generate 2048-bit RSA test key");
+        let key = PrivateKey::generate();
         let private_pem = key
             .to_pkcs8_pem(LineEnding::LF)
             .expect("encode RSA test private key to PKCS#8 PEM")
@@ -42,8 +41,7 @@ pub(crate) fn test_keypair() -> &'static (String, String) {
 /// A second, unrelated public key — for tests proving verification is
 /// rejected against the wrong key.
 pub(crate) fn other_test_public_key_pem() -> String {
-    let key =
-        RsaPrivateKey::new(&mut rsa::rand_core::OsRng, 2048).expect("generate second RSA test key");
+    let key = PrivateKey::generate();
     key.to_public_key()
         .to_public_key_pem(LineEnding::LF)
         .expect("encode RSA test public key to SPKI PEM")
