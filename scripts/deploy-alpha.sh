@@ -28,8 +28,10 @@ set -euo pipefail
 # Configuration
 # =============================================================================
 
-readonly SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-readonly PROJECT_ROOT="$(dirname "${SCRIPT_DIR}")"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly SCRIPT_DIR
+PROJECT_ROOT="$(dirname "${SCRIPT_DIR}")"
+readonly PROJECT_ROOT
 
 readonly APP_NAME="${APP_NAME:-skauswatch}"
 readonly KUBE_CONTEXT="${KUBE_CONTEXT:-local-alpha}"
@@ -38,7 +40,7 @@ readonly APP_HOST="${APP_HOST:-skauswatch.localhost.local}"
 readonly OVERLAY_PATH="${OVERLAY_PATH:-k8s/kustomize/overlays/alpha}"
 
 # Services with Dockerfiles (customize per repo)
-declare -a SERVICES=("flask-backend" "manager" "webui" "aaa-monitor" "edr-agent" "pki-server" "ssh-ca" "worker-scanner" "worker-s3" "worker-darwin")
+declare -a SERVICES=("flask-backend" "manager" "webui" "monitor" "endpoint-agent" "pki" "sshca" "scanner" "s3scan" "worker-codescan")
 
 # Image name prefix (used for docker build tags)
 readonly IMAGE_PREFIX="${APP_NAME}"

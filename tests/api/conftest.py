@@ -1,13 +1,13 @@
 """Shared fixtures for API-level tests against the manager service."""
 
-import sys
 import os
+import sys
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 # Make manager service importable
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../services/manager-new"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../services/manager"))
 
 # These tests require manager service dependencies (quart, quart_cors, etc.)
 # Skip the entire module if they aren't installed
@@ -25,10 +25,10 @@ def manager_app():
     mock_db.users = MagicMock()
     mock_db.users.count = MagicMock(return_value=0)
 
-    with patch("models.db.init_database_schema"), \
-         patch("models.db.get_db", return_value=mock_db):
+    with patch("models.db.init_database_schema"), patch("models.db.get_db", return_value=mock_db):
         from main import create_app
-        from config import ManagerConfig, SIEMConfig, AuthConfig
+
+        from config import AuthConfig, ManagerConfig, SIEMConfig
 
         test_cfg = ManagerConfig(
             environment="test",
@@ -39,7 +39,7 @@ def manager_app():
             siem=SIEMConfig(
                 enabled=True,
                 opensearch_url="http://localhost:9200",
-                log_receiver_url="http://localhost:5010",
+                logs_url="http://localhost:5010",
                 retention_days=90,
             ),
         )
@@ -57,8 +57,9 @@ def manager_test_client(manager_app):
 @pytest.fixture
 def admin_token(manager_app):
     """Generate a valid admin JWT for use in test requests."""
-    import jwt as pyjwt
     from datetime import datetime, timedelta
+
+    import jwt as pyjwt
 
     cfg = manager_app.config["MANAGER_CONFIG"]
     payload = {

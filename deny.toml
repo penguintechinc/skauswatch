@@ -1,0 +1,81 @@
+# cargo-deny policy — supply-chain gates for the skauswatch workspace.
+# Run: cargo deny check
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+# Documented, reviewed exceptions — each is transitive with NO fixed release
+# available; none is reachable in an exploitable way given how we use the dep.
+# Re-review on every dependency bump; drop the entry the moment a fix ships.
+ignore = [
+    # paste 1.0.15 flagged unmaintained. Transitive via netstat2 (endpoint-agent
+    # socket enumeration); compile-time macro only, no runtime surface. Not a CVE.
+    "RUSTSEC-2024-0436",
+    # unsafe-libyaml 0.2.11 flagged unmaintained (not a CVE). Transitive via
+    # serde_yaml 0.9.34+deprecated (figment, utoipa OpenAPI YAML emission, and
+    # endpoint-agent config). No drop-in fix without replacing figment/serde_yaml.
+    "RUSTSEC-2024-0449",
+    # astral-tokio-tar 0.6.4 flagged unmaintained (not a CVE). Dev-dependency
+    # only via testcontainers 0.28.0 (latest release) in skauswatch-svc-ingest;
+    # never compiled into any production binary.
+    "RUSTSEC-2026-0440",
+    # chrono 0.4.45 flagged unmaintained (not a CVE). Used workspace-wide and
+    # pulled transitively by google-cloud-auth, sqlx, utoipa, and expect-json;
+    # no safe upgrade exists (migration to jiff/time tracked separately).
+    "RUSTSEC-2026-0543",
+    # curve25519-dalek 4.1.3 AVX-512 scalar multiplication bug (RUSTSEC-2026-0620).
+    # Transitive ONLY via async-nats -> nkeys 0.4.5 -> ed25519-dalek 2.2.0 (even
+    # latest async-nats 0.53.0 still requires nkeys ^0.4; no upstream fix yet).
+    # UNREACHABLE HERE: 4.0.0-4.1.3 only enables the AVX-512 backend on nightly
+    # rustc; this workspace is pinned to stable rustc 1.97.0 (rust-toolchain.toml),
+    # which the advisory explicitly documents as an unaffected workaround. Drop
+    # once async-nats bumps nkeys to >=0.6 (ed25519-dalek 3 / curve25519-dalek 5.1).
+    "RUSTSEC-2026-0620",
+]
+
+[licenses]
+version = 2
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "MPL-2.0",
+    "CDLA-Permissive-2.0",
+    "OpenSSL",
+    # Our own workspace license (root Cargo.toml `license = "AGPL-3.0-only"`) —
+    # every workspace member + internal crates/* inherit this via
+    # `license.workspace = true`, so it must be explicitly allowed.
+    "AGPL-3.0-only",
+]
+# Unpublished internal workspace/path crates (crates/*, services/*) shouldn't
+# trip license checks even if one is ever missing a license field.
+private = { ignore = true }
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# Internal path/workspace deps (skauswatch-*, penguin-licensing via
+# `{ workspace = true }`) carry no semver requirement by design — they're
+# resolved by path within this workspace, not a registry. Without this,
+# `wildcards = "deny"` flags every one of them as an unpinned dependency.
+allow-wildcard-paths = true
+# Forbidden: OpenSSL linkage (rustls only) — keeps runtime images slim and FIPS-path clean
+deny = [
+    { crate = "openssl-sys", reason = "rustls only — no OpenSSL FFI in this workspace" },
+    { crate = "native-tls", reason = "rustls only" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# penguin-libs git deps allowed until penguin-licensing publishes to crates.io
+allow-git = ["https://github.com/penguintechinc/penguin-libs"]
