@@ -715,6 +715,7 @@ async fn wait_process_ready(child: &mut Child, url: &str, output: &OutputCapture
 pub struct ReceiverProcess {
     child: Child,
     output: OutputCapture,
+    flag_stub_task: tokio::task::JoinHandle<()>,
     /// Bound HTTPS OCSF/JSON `/ingest` port (`HTTP_PORT`) — actually plain
     /// HTTP at the process level; TLS termination is an ingress/mesh
     /// concern in production (see `bootstrap::run_receiver`, which binds a
@@ -754,8 +755,50 @@ impl ReceiverProcess {
 
 impl Drop for ReceiverProcess {
     fn drop(&mut self) {
+        self.flag_stub_task.abort();
         let _ = self.child.start_kill();
     }
+}
+
+/// Starts a minimal localhost PostHog `/decide/` stub that enables
+/// `skauswatch.log-ingest` (and `skauswatch.openapi-docs`) for spawned
+/// e2e receiver processes. `penguin-licensing` >= 0.1.1 always evaluates
+/// PostHog flags fail-closed from the fetched `/decide/` snapshot (no
+/// `RELEASE_MODE` flag bypass), so e2e tests supply a local HTTP stub
+/// (allowed for loopback by `LicenseConfig::validate_urls`).
+async fn spawn_posthog_flag_stub() -> Result<(String, tokio::task::JoinHandle<()>)> {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .context("bind localhost PostHog flag stub")?;
+    let addr = listener
+        .local_addr()
+        .context("read PostHog flag stub local_addr")?;
+    let body = serde_json::json!({
+        "featureFlags": {
+            "skauswatch.log-ingest": true,
+            "skauswatch.openapi-docs": true,
+        }
+    })
+    .to_string();
+    let task = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let body = body.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                let _ = stream.read(&mut buf).await;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(resp.as_bytes()).await;
+                let _ = stream.shutdown().await;
+            });
+        }
+    });
+    Ok((format!("http://{addr}"), task))
 }
 
 /// Spawns the compiled `skauswatch-svc-ingest` binary in `serve --mode
@@ -830,11 +873,16 @@ pub async fn spawn_receiver_with_env(
         );
     };
 
+    let (flag_stub_url, flag_stub_task) = spawn_posthog_flag_stub().await?;
+
     let mut cmd = Command::new(bin);
     cmd.arg("serve")
         .arg("--mode")
         .arg("receiver")
         .env("RELEASE_MODE", "false")
+        .env("LICENSE_SERVER_URL", &flag_stub_url)
+        .env("POSTHOG_HOST", &flag_stub_url)
+        .env("POSTHOG_KEY", "phc_e2e_test")
         .env("HTTP_PORT", http_port.to_string())
         .env("SYSLOG_PORT", syslog_port.to_string())
         .env("SYSLOG_TLS_PORT", syslog_tls_port.to_string())
@@ -867,11 +915,15 @@ pub async fn spawn_receiver_with_env(
     }
 
     let healthz = format!("http://127.0.0.1:{http_port}/healthz");
-    wait_process_ready(&mut child, &healthz, &output).await?;
+    if let Err(e) = wait_process_ready(&mut child, &healthz, &output).await {
+        flag_stub_task.abort();
+        return Err(e);
+    }
 
     Ok(ReceiverProcess {
         child,
         output,
+        flag_stub_task,
         http_port,
         syslog_port,
         syslog_tls_port,
