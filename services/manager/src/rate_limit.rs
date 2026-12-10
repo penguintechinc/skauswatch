@@ -248,14 +248,7 @@ mod tests {
     /// itself fast.
     #[allow(clippy::panic)] // test-only constructor fails loudly by design
     fn dev_state() -> crate::state::AppState {
-        let cfg = match penguin_licensing::LicenseConfig::new("skauswatch") {
-            Ok(c) => c,
-            Err(e) => panic!("license config: {e}"),
-        };
-        let license = match penguin_licensing::LicenseClient::new(cfg) {
-            Ok(c) => c,
-            Err(e) => panic!("license client: {e}"),
-        };
+        let license = skauswatch_testkit::license::dev_license("skauswatch");
         let db = match sqlx::postgres::PgPoolOptions::new()
             .connect_lazy("postgres://postgres:postgres@localhost:5432/postgres")
         {

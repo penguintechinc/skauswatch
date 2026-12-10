@@ -568,20 +568,11 @@ pub(crate) async fn update_siem_config(
 mod tests {
     use super::*;
     use crate::state::AppStateInner;
-    use penguin_licensing::{LicenseClient, LicenseConfig};
-
     /// Boots a TestServer with only the siem router nested under /api/v1 —
     /// self-contained regardless of routes/mod.rs wiring.
     fn test_server() -> axum_test::TestServer {
-        let cfg = match LicenseConfig::new("skauswatch") {
-            Ok(c) => c,
-            Err(e) => panic!("license config: {e}"),
-        };
-        let client = match LicenseClient::new(cfg) {
-            Ok(c) => c,
-            Err(e) => panic!("license client: {e}"),
-        };
-        let state = AppStateInner::for_tests(client);
+        let state =
+            AppStateInner::for_tests(skauswatch_testkit::license::dev_license("skauswatch"));
         let app = axum::Router::new()
             .nest("/api/v1", router())
             .with_state(state);

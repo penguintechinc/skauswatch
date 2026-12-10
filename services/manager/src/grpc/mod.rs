@@ -274,62 +274,41 @@ fn db_err(e: sqlx::Error) -> Status {
 #[allow(clippy::panic)] // test helpers fail loudly by design
 pub(crate) mod test_util {
     use std::path::Path;
-    use std::sync::Arc;
-
-    use penguin_licensing::{LicenseClient, LicenseConfig};
 
     use crate::state::{AppState, AppStateInner};
 
     /// Test AppState: unreachable lazy DB pool, no stream producer —
     /// exercises validation/routing/status layers without infrastructure.
     pub(crate) fn test_state() -> AppState {
-        let cfg = match LicenseConfig::new("skauswatch") {
-            Ok(c) => c,
-            Err(e) => panic!("license config: {e}"),
-        };
-        let client = match LicenseClient::new(cfg) {
-            Ok(c) => c,
-            Err(e) => panic!("license client: {e}"),
-        };
-        AppStateInner::for_tests(client)
+        AppStateInner::for_tests(skauswatch_testkit::license::dev_license("skauswatch"))
     }
 
     /// Test AppState backed by a real, migrated Postgres pool holding this
     /// service's own tables — for RPC success paths that issue real queries
     /// (`ManagerService`: alerts/threat_indicators/audit_logs).
     pub(crate) async fn db_state() -> AppState {
-        let cfg = match LicenseConfig::new("skauswatch") {
-            Ok(c) => c,
-            Err(e) => panic!("license config: {e}"),
-        };
-        let client: Arc<LicenseClient> = match LicenseClient::new(cfg) {
-            Ok(c) => c,
-            Err(e) => panic!("license client: {e}"),
-        };
         let pool =
             skauswatch_testkit::db::test_pool(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations"))
                 .await;
-        AppStateInner::for_tests_with_db(client, pool)
+        AppStateInner::for_tests_with_db(
+            skauswatch_testkit::license::dev_license("skauswatch"),
+            pool,
+        )
     }
 
     /// Like [`db_state`] but also layers in `services/s3scan`'s migrations —
     /// `S3ScanService` RPCs query `s3_scan_jobs`/`s3_scan_results`/
     /// `adhoc_scan_results`, tables owned by the s3scan worker.
     pub(crate) async fn db_state_with_s3scan() -> AppState {
-        let cfg = match LicenseConfig::new("skauswatch") {
-            Ok(c) => c,
-            Err(e) => panic!("license config: {e}"),
-        };
-        let client: Arc<LicenseClient> = match LicenseClient::new(cfg) {
-            Ok(c) => c,
-            Err(e) => panic!("license client: {e}"),
-        };
         let pool = skauswatch_testkit::db::test_pool_multi(&[
             Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations")),
             Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../s3scan/migrations")),
         ])
         .await;
-        AppStateInner::for_tests_with_db(client, pool)
+        AppStateInner::for_tests_with_db(
+            skauswatch_testkit::license::dev_license("skauswatch"),
+            pool,
+        )
     }
 }
 

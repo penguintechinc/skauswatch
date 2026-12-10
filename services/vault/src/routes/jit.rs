@@ -626,10 +626,7 @@ mod tests {
     #[tokio::test]
     async fn validate_jit_token_rejects_malformed_token() {
         let state = crate::state::AppStateInner::for_tests(
-            {
-                let cfg = penguin_licensing::LicenseConfig::new("skauswatch").expect("config");
-                penguin_licensing::LicenseClient::new(cfg).expect("client")
-            },
+            skauswatch_testkit::license::dev_license("skauswatch"),
             skauswatch_vault::EnvelopeEncryption::default(),
         );
         assert!(
@@ -647,10 +644,7 @@ mod tests {
     #[tokio::test]
     async fn validate_jit_token_rejects_expired_epoch_without_db_hit() {
         let state = crate::state::AppStateInner::for_tests(
-            {
-                let cfg = penguin_licensing::LicenseConfig::new("skauswatch").expect("config");
-                penguin_licensing::LicenseClient::new(cfg).expect("client")
-            },
+            skauswatch_testkit::license::dev_license("skauswatch"),
             skauswatch_vault::EnvelopeEncryption::default(),
         );
         let expired = generate_jit_token("g", "u", 1);
