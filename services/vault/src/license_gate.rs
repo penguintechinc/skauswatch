@@ -57,7 +57,7 @@ mod tests {
     use axum::Router;
     use axum::body::Body;
     use axum::http::{Request as HttpRequest, StatusCode};
-    use penguin_licensing::{LicenseClient, LicenseConfig};
+    use penguin_licensing::LicenseClient;
     use skauswatch_vault::EnvelopeEncryption;
     use tower::ServiceExt as _;
 
@@ -65,14 +65,11 @@ mod tests {
     use crate::state::AppStateInner;
 
     fn dev_license() -> std::sync::Arc<LicenseClient> {
-        let cfg = LicenseConfig::new("skauswatch").expect("config");
-        LicenseClient::new(cfg).expect("client")
+        skauswatch_testkit::license::dev_license("skauswatch")
     }
 
     fn gated_license() -> std::sync::Arc<LicenseClient> {
-        let mut cfg = LicenseConfig::new("skauswatch").expect("config");
-        cfg.release_mode = true;
-        LicenseClient::new(cfg).expect("client")
+        skauswatch_testkit::license::gated_license("skauswatch")
     }
 
     fn app(state: AppState) -> Router {

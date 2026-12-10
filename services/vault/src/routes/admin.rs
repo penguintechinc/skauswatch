@@ -55,11 +55,15 @@ pub(crate) async fn get_license_status(
     let info = state.license.validate().await;
     let tier = state.license.tier().await;
     let licensed = state.license.flag_enabled(VAULT_FLAG).await;
+    let validated_at = serde_json::to_value(&info)
+        .ok()
+        .and_then(|v| v.get("issued_at").cloned())
+        .unwrap_or(Value::Null);
     Ok(Json(json!({
         "licensed": licensed,
         "bypassed": state.license.bypass_active(),
         "tier": tier,
-        "validated_at": info.issued_at.map(|t| t.to_rfc3339()),
+        "validated_at": validated_at,
         "license_server_url": state.license.config().server_url.to_string(),
     })))
 }

@@ -147,9 +147,9 @@ pub async fn get_provider(
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 pub(crate) mod test_support {
-    use rsa::RsaPrivateKey;
     use rsa::pkcs1::EncodeRsaPrivateKey as _;
     use rsa::pkcs8::LineEnding;
+    use rsa::{Generate as _, PrivateKey};
 
     /// Generates a fresh, throwaway 2048-bit RSA private key and returns its
     /// PKCS#1 PEM encoding.
@@ -161,8 +161,7 @@ pub(crate) mod test_support {
     /// test module. Generating a new key per test run costs a few
     /// milliseconds and needs nothing checked in.
     pub(crate) fn generate_rsa_private_key_pem() -> String {
-        let key = RsaPrivateKey::new(&mut rsa::rand_core::OsRng, 2048)
-            .expect("generate 2048-bit RSA test key");
+        let key = PrivateKey::generate();
         key.to_pkcs1_pem(LineEnding::LF)
             .expect("encode RSA test key to PKCS#1 PEM")
             .to_string()

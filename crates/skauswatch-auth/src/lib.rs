@@ -599,7 +599,8 @@ fn shared_dev_keypair() -> &'static ((String, String), (EncodingKey, DecodingKey
     static KEYPAIR: std::sync::OnceLock<((String, String), (EncodingKey, DecodingKey))> =
         std::sync::OnceLock::new();
     KEYPAIR.get_or_init(|| {
-        let secret = p256::SecretKey::random(&mut rand_core::OsRng);
+        use p256::elliptic_curve::Generate as _;
+        let secret = p256::SecretKey::generate();
         let private_pem = secret
             .to_pkcs8_pem(pkcs8::LineEnding::LF)
             .unwrap_or_else(|e| {
@@ -749,7 +750,8 @@ mod fixtures {
     }
 
     fn generate_other_keypair() -> (EncodingKey, DecodingKey) {
-        let secret = p256::SecretKey::random(&mut rand_core::OsRng);
+        use p256::elliptic_curve::Generate as _;
+        let secret = p256::SecretKey::generate();
         let private_pem = secret
             .to_pkcs8_pem(pkcs8::LineEnding::LF)
             .unwrap_or_else(|e| panic!("test fixture other keypair: private PEM encode: {e}"));

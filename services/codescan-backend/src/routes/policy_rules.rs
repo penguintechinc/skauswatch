@@ -534,34 +534,18 @@ mod tests {
     use super::*;
     use crate::routes::test_support::sign_token;
     use crate::state::AppStateInner;
-    use penguin_licensing::{LicenseClient, LicenseConfig};
+    use penguin_licensing::LicenseClient;
     use std::sync::Arc;
 
-    /// Dev-bypass license (Enterprise via `skauswatch.app` domain bypass) —
-    /// see `penguintech.md` License Bypass Domains.
+    /// Dev-bypass license (Enterprise via domain bypass + seeded flags).
     fn dev_license() -> Arc<LicenseClient> {
-        let cfg = match LicenseConfig::new("skauswatch") {
-            Ok(c) => c,
-            Err(e) => panic!("license config: {e}"),
-        };
-        match LicenseClient::new(cfg) {
-            Ok(c) => c,
-            Err(e) => panic!("license client: {e}"),
-        }
+        skauswatch_testkit::license::dev_license("skauswatch")
     }
 
     /// Bypass disabled — resolves to `Tier::Free`, for proving the
     /// Enterprise gate actually gates.
     fn gated_license() -> Arc<LicenseClient> {
-        let mut cfg = match LicenseConfig::new("skauswatch") {
-            Ok(c) => c,
-            Err(e) => panic!("license config: {e}"),
-        };
-        cfg.release_mode = true;
-        match LicenseClient::new(cfg) {
-            Ok(c) => c,
-            Err(e) => panic!("license client: {e}"),
-        }
+        skauswatch_testkit::license::gated_license("skauswatch")
     }
 
     fn test_server(state: crate::state::AppState) -> axum_test::TestServer {

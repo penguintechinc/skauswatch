@@ -195,19 +195,11 @@ pub(crate) async fn enterprise_denied(state: &AppState) -> Option<Response> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use penguin_licensing::{LicenseClient, LicenseConfig};
+    use penguin_licensing::LicenseClient;
     use std::sync::Arc;
 
-    #[allow(clippy::panic)]
     fn dev_license() -> Arc<LicenseClient> {
-        let cfg = match LicenseConfig::new("skauswatch") {
-            Ok(c) => c,
-            Err(e) => panic!("license config: {e}"),
-        };
-        match LicenseClient::new(cfg) {
-            Ok(c) => c,
-            Err(e) => panic!("license client: {e}"),
-        }
+        skauswatch_testkit::license::dev_license("skauswatch")
     }
 
     #[tokio::test]

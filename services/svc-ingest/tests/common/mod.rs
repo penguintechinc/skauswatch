@@ -603,7 +603,8 @@ impl JwtFixture {
     /// sequence (same crates, same key type) so the resulting PEM is
     /// guaranteed parseable by `skauswatch_auth::load_jwt_verify_key`.
     pub fn generate() -> Result<Self> {
-        let secret = p256::SecretKey::random(&mut rand_core::OsRng);
+        use p256::elliptic_curve::Generate as _;
+        let secret = p256::SecretKey::generate();
         let private_pem = secret
             .to_pkcs8_pem(pkcs8::LineEnding::LF)
             .context("encode fixture private key to PKCS#8 PEM")?

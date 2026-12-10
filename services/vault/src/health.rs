@@ -75,17 +75,16 @@ async fn status() -> Json<serde_json::Value> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
-    use penguin_licensing::{LicenseClient, LicenseConfig};
     use skauswatch_vault::EnvelopeEncryption;
 
     use super::*;
     use crate::state::AppStateInner;
 
     fn gated_state() -> AppState {
-        let mut cfg = LicenseConfig::new("skauswatch").expect("config");
-        cfg.release_mode = true;
-        let client = LicenseClient::new(cfg).expect("client");
-        AppStateInner::for_tests(client, EnvelopeEncryption::default())
+        AppStateInner::for_tests(
+            skauswatch_testkit::license::gated_license("skauswatch"),
+            EnvelopeEncryption::default(),
+        )
     }
 
     #[tokio::test]
@@ -108,9 +107,10 @@ mod tests {
     }
 
     fn dev_state() -> AppState {
-        let cfg = LicenseConfig::new("skauswatch").expect("config");
-        let client = LicenseClient::new(cfg).expect("client");
-        AppStateInner::for_tests(client, EnvelopeEncryption::default())
+        AppStateInner::for_tests(
+            skauswatch_testkit::license::dev_license("skauswatch"),
+            EnvelopeEncryption::default(),
+        )
     }
 
     #[tokio::test]

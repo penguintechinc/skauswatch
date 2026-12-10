@@ -16,7 +16,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use ssh_key::certificate::{Builder, CertType};
-use ssh_key::rand_core::OsRng;
+use ssh_key::getrandom::SysRng;
+use ssh_key::rand_core::UnwrapErr;
 use ssh_key::{Algorithm, HashAlg, PrivateKey, PublicKey};
 
 use crate::model::CertificateType;
@@ -99,7 +100,7 @@ impl SshCa {
             tracing::info!(path = %path.display(), algorithm = %key.algorithm(), "CA key loaded");
             key
         } else {
-            let key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519)
+            let key = PrivateKey::random(&mut UnwrapErr(SysRng), Algorithm::Ed25519)
                 .map_err(|e| anyhow::anyhow!("failed to generate ephemeral CA key: {e}"))?;
             tracing::warn!(
                 path = %path.display(),
@@ -143,7 +144,7 @@ impl SshCa {
         let public_key_fingerprint = subject.fingerprint(HashAlg::Sha256).to_string();
 
         let mut builder = Builder::new_with_random_nonce(
-            &mut OsRng,
+            &mut UnwrapErr(SysRng),
             subject.key_data().clone(),
             params.valid_after,
             params.valid_before,
@@ -242,7 +243,8 @@ mod tests {
     use ssh_key::Certificate;
 
     fn gen_ca() -> SshCa {
-        let ca_key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).expect("generate ca key");
+        let ca_key = PrivateKey::random(&mut UnwrapErr(SysRng), Algorithm::Ed25519)
+            .expect("generate ca key");
         let ca_public_key_openssh = ca_key.public_key().to_openssh().expect("ca pub");
         let ca_fingerprint = ca_key.public_key().fingerprint(HashAlg::Sha256).to_string();
         SshCa {
@@ -253,7 +255,8 @@ mod tests {
     }
 
     fn gen_subject() -> String {
-        let key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).expect("subject key");
+        let key =
+            PrivateKey::random(&mut UnwrapErr(SysRng), Algorithm::Ed25519).expect("subject key");
         key.public_key().to_openssh().expect("subject pub")
     }
 
@@ -455,7 +458,8 @@ mod tests {
         std::fs::create_dir_all(&dir)?;
 
         std::fs::write(dir.join("subj_ed25519.pub"), gen_subject())?;
-        let rsa_subject = PrivateKey::random(&mut OsRng, Algorithm::Rsa { hash: None })?;
+        let rsa_subject =
+            PrivateKey::random(&mut UnwrapErr(SysRng), Algorithm::Rsa { hash: None })?;
         std::fs::write(
             dir.join("subj_rsa.pub"),
             rsa_subject.public_key().to_openssh()?,
@@ -488,7 +492,7 @@ mod tests {
     #[test]
     fn load_or_generate_loads_a_real_ed25519_key_from_disk() -> anyhow::Result<()> {
         let path = scratch_key_path();
-        let key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519)?;
+        let key = PrivateKey::random(&mut UnwrapErr(SysRng), Algorithm::Ed25519)?;
         key.write_openssh_file(&path, ssh_key::LineEnding::LF)?;
 
         let ca = SshCa::load_or_generate(&path)?;
@@ -505,7 +509,7 @@ mod tests {
     #[test]
     fn load_or_generate_rejects_rsa_ca_keys() -> anyhow::Result<()> {
         let path = scratch_key_path();
-        let key = PrivateKey::random(&mut OsRng, Algorithm::Rsa { hash: None })?;
+        let key = PrivateKey::random(&mut UnwrapErr(SysRng), Algorithm::Rsa { hash: None })?;
         key.write_openssh_file(&path, ssh_key::LineEnding::LF)?;
 
         let result = SshCa::load_or_generate(&path);

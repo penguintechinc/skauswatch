@@ -407,18 +407,10 @@ mod tests {
         res.assert_status(StatusCode::UNAUTHORIZED);
     }
 
-    /// `release_mode = true` license client (flags default OFF, no dev
-    /// bypass) — mirrors `openapi::tests::gated_license`.
+    /// Fail-closed license client (flags default OFF, no dev bypass) —
+    /// mirrors `openapi::tests::gated_license`.
     fn gated_license() -> std::sync::Arc<penguin_licensing::LicenseClient> {
-        let mut cfg = match penguin_licensing::LicenseConfig::new("skauswatch") {
-            Ok(c) => c,
-            Err(e) => panic!("license config: {e}"),
-        };
-        cfg.release_mode = true;
-        match penguin_licensing::LicenseClient::new(cfg) {
-            Ok(c) => c,
-            Err(e) => panic!("license client: {e}"),
-        }
+        skauswatch_testkit::license::gated_license("skauswatch")
     }
 
     /// Regression: cert issuance (both CAs) must be denied while
