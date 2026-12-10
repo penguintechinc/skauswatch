@@ -98,6 +98,10 @@ async fn build_event_buffer(cfg: &Config) -> anyhow::Result<Arc<dyn EventBuffer>
     let buffer = jetstream::connect(&cfg.nats_url, &auth, &cfg.nats_jetstream_subject_prefix)
         .await
         .map_err(|e| anyhow::anyhow!("event buffer init: {e}"))?;
+    buffer
+        .ensure_stream()
+        .await
+        .map_err(|e| anyhow::anyhow!("event buffer stream init: {e}"))?;
     Ok(Arc::new(buffer))
 }
 
